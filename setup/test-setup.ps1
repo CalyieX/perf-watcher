@@ -22,7 +22,7 @@ function Install([string[]] $extra = @()) {
     $p.WaitForExit()   # not -Wait: that would also wait for the watcher the setup starts
     Check ($p.ExitCode -eq 0) "setup exit code $($p.ExitCode)"
     Wait-Running
-    $w = Get-Watchers
+    $w = @(Get-Watchers)   # @(): a single result would be unrolled (a CimInstance has no Count)
     Check (Test-Running) 'not running after the setup'
     Check ($w.Count -eq 1) "$($w.Count) watcher processes: $($w.ExecutablePath -join ', ')"
     Check ($w[0].ExecutablePath -eq (Join-Path $app 'pythonw.exe')) "not on the bundled Python: $($w[0].ExecutablePath)"
