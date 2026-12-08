@@ -12,7 +12,6 @@ from __future__ import annotations
 import ctypes
 import json
 import os
-import subprocess
 import sys
 import threading
 import winreg
@@ -199,9 +198,98 @@ def autostart_get():
         return False
 
 
+class _GUID(ctypes.Structure):
+    _fields_ = [("d1", wt.DWORD), ("d2", wt.WORD), ("d3", wt.WORD), ("d4", ctypes.c_ubyte * 8)]
+
+    def __init__(self, text):
+        h = text.replace("-", "")
+        super().__init__(int(h[:8], 16), int(h[8:12], 16), int(h[12:16], 16),
+                         (ctypes.c_ubyte * 8)(*bytes.fromhex(h[16:])))
+
+
+CLSID_ShellLink = "00021401-0000-0000-C000-000000000046"
+IID_IShellLinkW = "000214F9-0000-0000-C000-000000000046"
+IID_IPersistFile = "0000010b-0000-0000-C000-000000000046"
+_ole32 = ctypes.WinDLL("ole32")
+_ole32.CoInitializeEx.argtypes = [ctypes.c_void_p, wt.DWORD]
+_ole32.CoInitializeEx.restype = ctypes.c_long
+_ole32.CoUninitialize.argtypes = []
+_ole32.CoUninitialize.restype = None
+_ole32.CoCreateInstance.argtypes = [ctypes.POINTER(_GUID), ctypes.c_void_p, wt.DWORD, ctypes.POINTER(_GUID),
+                                    ctypes.POINTER(ctypes.c_void_p)]
+_ole32.CoCreateInstance.restype = ctypes.c_long
+
+
+def _check(hr):
+    if hr < 0:
+        raise OSError(f"COM error 0x{hr & 0xFFFFFFFF:08X}")
+    return hr
+
+
+def _com(ptr, index, *types):
+    """Method number `index` of the COM object `ptr` (from its vtable), callable with the remaining arguments."""
+    vtbl = ctypes.cast(ctypes.cast(ptr, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
+    fn = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *types)(vtbl[index])
+    return lambda *args: _check(fn(ptr, *args))
+
+
+class _ShellLink:
+    """IShellLinkW + IPersistFile through ctypes: Unicode all the way, so every user and folder name works (the old
+    PowerShell/WScript.Shell way failed for names outside the ANSI code page and for a typographic apostrophe)."""
+    # vtable slots (shobjidl_core.h, objidl.h)
+    GET_PATH, SET_DESC, SET_WORKDIR, GET_ARGS, SET_ARGS, SET_ICON, SET_PATH = 3, 7, 9, 10, 11, 17, 20
+    PF_LOAD, PF_SAVE = 5, 6
+
+    def __enter__(self):
+        self.co = _ole32.CoInitializeEx(None, 2)  # COINIT_APARTMENTTHREADED; S_FALSE / RPC_E_CHANGED_MODE are fine
+        self.link, self.file = ctypes.c_void_p(), ctypes.c_void_p()
+        try:
+            _check(_ole32.CoCreateInstance(ctypes.byref(_GUID(CLSID_ShellLink)), None, 1,  # CLSCTX_INPROC_SERVER
+                                           ctypes.byref(_GUID(IID_IShellLinkW)), ctypes.byref(self.link)))
+            _com(self.link, 0, ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p))(
+                ctypes.byref(_GUID(IID_IPersistFile)), ctypes.byref(self.file))
+        except Exception:
+            self.__exit__()
+            raise
+        return self
+
+    def __exit__(self, *exc):
+        for p in (self.file, self.link):
+            if p.value:
+                _com(p, 2)()  # Release
+                p.value = None
+        if self.co >= 0:
+            _ole32.CoUninitialize()
+            self.co = -1
+
+    def save(self, path, exe, args, workdir, icon=None, description="perf-watcher"):
+        _com(self.link, self.SET_PATH, wt.LPCWSTR)(exe)
+        _com(self.link, self.SET_ARGS, wt.LPCWSTR)(args)
+        _com(self.link, self.SET_WORKDIR, wt.LPCWSTR)(workdir)
+        _com(self.link, self.SET_DESC, wt.LPCWSTR)(description)
+        if icon:
+            _com(self.link, self.SET_ICON, wt.LPCWSTR, ctypes.c_int)(icon, 0)
+        _com(self.file, self.PF_SAVE, wt.LPCWSTR, wt.BOOL)(path, True)
+
+    def load(self, path):
+        """(target, arguments) of an existing shortcut."""
+        _com(self.file, self.PF_LOAD, wt.LPCWSTR, wt.DWORD)(path, 0)
+        buf = ctypes.create_unicode_buffer(32768)
+        _com(self.link, self.GET_PATH, wt.LPWSTR, ctypes.c_int, ctypes.c_void_p, wt.DWORD)(buf, len(buf), None, 4)  # SLGP_RAWPATH
+        target = buf.value
+        _com(self.link, self.GET_ARGS, wt.LPWSTR, ctypes.c_int)(buf, len(buf))
+        return target, buf.value
+
+
+def read_shortcut(path):
+    """(target, arguments) of a shortcut file."""
+    with _ShellLink() as sl:
+        return sl.load(path)
+
+
 def autostart_set(on, command):
-    """On: create the Startup shortcut (via WScript.Shell, hidden PowerShell). Off: remove it.
-    Either way an old Run value goes, so it never starts twice."""
+    """On: create the Startup shortcut (the same one the setup and install.ps1 make, with the setup's icon when it
+    is there). Off: remove it. Either way an old Run value goes, so it never starts twice."""
     _remove_run_value()
     path = shortcut_path()
     if not on:
@@ -212,14 +300,38 @@ def autostart_set(on, command):
         return
     exe, args = command
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    q = lambda s: "'" + s.replace("'", "''") + "'"  # PowerShell single-quoted literal
-    ps = (f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut({q(path)});"
-          f"$s.TargetPath={q(exe)};$s.Arguments={q(args)};$s.WorkingDirectory={q(os.path.dirname(exe))};"
-          f"$s.Description='perf-watcher';$s.Save()")
-    subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps], check=True,
-                   stdin=subprocess.DEVNULL, capture_output=True, timeout=30, creationflags=0x08000000)
+    icon = os.path.join(os.path.dirname(os.path.abspath(__file__)), "perf-watcher.ico")
+    with _ShellLink() as sl:
+        sl.save(path, exe, args, os.path.dirname(exe), icon if os.path.exists(icon) else None)
     if not os.path.exists(path):
         raise OSError(f"shortcut not created: {path}")
+
+
+NOTIFY_SETTINGS = r"Control Panel\NotifyIconSettings"
+
+
+def promote_tray_icon(exe=None, root_key=None):
+    """Windows 11 puts a new tray icon into the overflow (^), so after the setup the user would see nothing at all.
+    Show ours on the taskbar once, only where Windows has no choice stored yet (IsPromoted missing): a user who moved
+    it back keeps that. True if an entry was promoted. Best effort, never raises. (install.ps1 does the same.)"""
+    exe = os.path.normcase(exe or sys.executable)
+    done = False
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, root_key or NOTIFY_SETTINGS) as root:
+            for i in range(winreg.QueryInfoKey(root)[0]):
+                try:
+                    with winreg.OpenKey(root, winreg.EnumKey(root, i), 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
+                        values = dict(winreg.EnumValue(k, j)[:2] for j in range(winreg.QueryInfoKey(k)[1]))
+                        if (os.path.normcase(str(values.get("ExecutablePath", ""))) == exe
+                                and str(values.get("InitialTooltip", "")).startswith("perf-watcher")
+                                and "IsPromoted" not in values):
+                            winreg.SetValueEx(k, "IsPromoted", 0, winreg.REG_DWORD, 1)
+                            done = True
+                except OSError:
+                    continue
+    except OSError:
+        pass
+    return done
 
 
 # ---------------------------------------------------------------- the dot
@@ -340,6 +452,17 @@ class Tray:
     def _add(self):
         if not s32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(self._nid(NIF_MESSAGE | NIF_ICON | NIF_TIP))):
             self.log_error(RuntimeError("tray icon could not be added"))
+        elif not getattr(self, "_promoting", False):
+            self._promoting = True
+            threading.Thread(target=self._promote, name="perf-watcher-promote", daemon=True).start()
+
+    @staticmethod
+    def _promote():
+        """Windows writes the icon's NotifyIconSettings entry a moment after it is added: look for it for a minute."""
+        for _ in range(30):
+            if promote_tray_icon():
+                return
+            k32.Sleep(2000)
 
     def _loop(self):
         try:

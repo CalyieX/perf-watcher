@@ -19,6 +19,7 @@ DisableProgramGroupPage=yes
 DisableDirPage=auto
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
+MinVersion=10.0
 OutputDir=..\dist
 OutputBaseFilename=perf-watcher-setup-{#AppVersion}
 Compression=lzma2/max
@@ -40,7 +41,15 @@ en.Autostart=Start perf-watcher with Windows
 de.Autostart=perf-watcher mit Windows starten
 
 [Tasks]
-Name: "autostart"; Description: "{cm:Autostart}"
+; offered on the first install only: an update keeps what the user chose since (the tray switch may have removed the
+; shortcut, or it may carry options), so it neither makes the shortcut again nor overwrites it
+Name: "autostart"; Description: "{cm:Autostart}"; Check: IsFirstInstall
+
+[InstallDelete]
+; the bundled Python of an older setup (another version has other file names); the current one is installed right after
+Type: files; Name: "{app}\python3*.dll"
+Type: files; Name: "{app}\python3*.zip"
+Type: files; Name: "{app}\python3*._pth"
 
 [Files]
 Source: "..\build\python\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
@@ -71,7 +80,10 @@ Type: dirifempty; Name: "{app}"
 const
   EVENT_MODIFY_STATE = $0002;
   SYNCHRONIZE = $00100000;
+  GENERIC_WRITE = $40000000;
+  OPEN_EXISTING = 3;
   RUN_KEY = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  UNINSTALL_KEY = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{5E0C7A2B-9D41-4C8E-A3F6-2B7D1E9C4A50}_is1';
 
 function OpenEventW(Access: Cardinal; Inherit: Boolean; Name: String): THandle;
   external 'OpenEventW@kernel32.dll stdcall';
@@ -81,6 +93,17 @@ function SetEvent(H: THandle): Boolean;
   external 'SetEvent@kernel32.dll stdcall';
 function CloseHandle(H: THandle): Boolean;
   external 'CloseHandle@kernel32.dll stdcall';
+// returns INVALID_HANDLE_VALUE (-1) when the file is in use; declared with Integer so -1 compares as such
+function CreateFileW(Name: String; Access, Share: Cardinal; Security: Integer; Disposition, Flags: Cardinal; Template: Integer): Integer;
+  external 'CreateFileW@kernel32.dll stdcall';
+function CloseFileHandle(H: Integer): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+// an earlier version of this setup is installed (per user, so its uninstall entry is under HKCU)
+function IsUpgrade: Boolean;
+begin
+  Result := RegKeyExists(HKCU, UNINSTALL_KEY);
+end;
 
 function IsRunning: Boolean;
 var
@@ -93,42 +116,94 @@ end;
 
 // Stop a running watcher (this setup's or one started by install.ps1) the way perf_watcher.py --stop does: set its stop
 // event, close the handle at once (an open handle would keep the event set for the next start), wait until it is gone.
-procedure StopRunning;
+// Then wait until our pythonw.exe is free: an on-screen notice (overlay.py, up to 6 s) runs on it as its own process.
+// False if it is still running.
+function StopRunning: Boolean;
 var
   H: THandle;
-  I: Integer;
+  F, I: Integer;
+  Exe: String;
 begin
   H := OpenEventW(EVENT_MODIFY_STATE, False, 'Local\perf-watcher-stop');
-  if H = 0 then Exit;
-  SetEvent(H);
-  CloseHandle(H);
+  if H <> 0 then
+  begin
+    SetEvent(H);
+    CloseHandle(H);
+  end;
   for I := 1 to 50 do
   begin
     if not IsRunning then Break;
     Sleep(200);
   end;
-  if IsRunning then Log('perf-watcher is still running after the stop signal')
-  else Log('stopped the running perf-watcher');
+  Result := not IsRunning;
+  if not Result then
+  begin
+    Log('perf-watcher is still running after the stop signal');
+    Exit;
+  end;
+  Exe := ExpandConstant('{app}\pythonw.exe');
+  if FileExists(Exe) then
+    for I := 1 to 40 do
+    begin
+      F := CreateFileW(Exe, GENERIC_WRITE, 0, 0, OPEN_EXISTING, 0, 0);
+      if F <> -1 then
+      begin
+        CloseFileHandle(F);
+        Break;
+      end;
+      Sleep(200);
+    end;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  StopRunning;  // its files (pythonw.exe, the scripts) are replaced
-  Result := '';
+  // its files (pythonw.exe, the scripts) are replaced; a copy that keeps running would keep the old version alive
+  if StopRunning then Result := ''
+  else Result := 'perf-watcher is still running and did not stop. End pythonw.exe (perf-watcher) in Task Manager and run the setup again.';
+end;
+
+var
+  FirstInstall: Boolean;
+
+function InitializeSetup: Boolean;
+begin
+  FirstInstall := not IsUpgrade;  // read before this setup writes its own uninstall entry
+  Result := True;
+end;
+
+function IsFirstInstall: Boolean;
+begin
+  Result := FirstInstall;
+end;
+
+// first install with autostart unticked: a Startup shortcut of an install.ps1 copy would start that old copy at the
+// next sign-in (and the tray would show "Start with Windows" as on)
+procedure RemoveOldShortcut;
+begin
+  if FirstInstall and not WizardIsTaskSelected('autostart') then
+    if DeleteFile(ExpandConstant('{userstartup}\perf-watcher.lnk')) then Log('removed the Startup shortcut of an older copy');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  // older versions (install.ps1 before 1.1) started from the Run key: never keep both, it would start twice
   if CurStep = ssPostInstall then
+  begin
+    // older versions (install.ps1 before 1.1) started from the Run key: never keep both, it would start twice
     if RegDeleteValue(HKCU, RUN_KEY, 'perf-watcher') then Log('removed the old Run value');
+    RemoveOldShortcut;
+  end;
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  Result := StopRunning;
+  if not Result then
+    SuppressibleMsgBox('perf-watcher is still running and did not stop. End pythonw.exe (perf-watcher) in Task Manager and try again.',
+      mbError, MB_OK, IDOK);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
-  begin
-    StopRunning;
     RegDeleteValue(HKCU, RUN_KEY, 'perf-watcher');
-  end;
 end;

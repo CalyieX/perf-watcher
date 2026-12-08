@@ -22,7 +22,7 @@ import sys
 import time
 from ctypes import wintypes as wt
 
-__version__ = "1.1.0"  # the setup (setup/build.ps1) and the release tag take it from here
+__version__ = "1.1.1"  # the setup (setup/build.ps1) and the release tag take it from here
 GB = 1024 ** 3
 HERE = os.path.dirname(os.path.abspath(__file__))
 # PERF_WATCHER_NAME lets tests run a private copy next to an installed one

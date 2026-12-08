@@ -22,7 +22,7 @@ Each alert names the heaviest programs: by private memory for RAM, by committed 
 
 Download `perf-watcher-setup-<version>.exe` from the [latest release](https://github.com/CalyieX/perf-watcher/releases/latest) and run it. It brings its own Python (the official embeddable package from python.org), needs no admin rights and installs for the current user into `%LOCALAPPDATA%\Programs\perf-watcher`. It starts perf-watcher right away, adds a Start menu entry and, unless you untick it, a `perf-watcher` shortcut in the Startup folder. Uninstall it in *Settings > Apps*; the logs and settings in `%LOCALAPPDATA%\perf-watcher` stay.
 
-The setup is not code-signed, so Windows SmartScreen may warn the first time ("More info" > "Run anyway"). The release lists its SHA256. Silent install for scripts: `perf-watcher-setup-<version>.exe /VERYSILENT`. To build the setup yourself: Inno Setup 6, then `powershell -ExecutionPolicy Bypass -File setup\build.ps1` (it checks the Python package against its SHA256).
+The setup is not code-signed, so Windows SmartScreen may warn the first time ("More info" > "Run anyway"). The release lists its SHA256. Silent install for scripts: `perf-watcher-setup-<version>.exe /VERYSILENT`. Options such as `--cpu 95` go into the *Target* of the `perf-watcher` shortcut in the Startup folder (`shell:startup`); an update keeps that shortcut as it is. To build the setup yourself: Inno Setup 6, then `powershell -ExecutionPolicy Bypass -File setup\build.ps1` (it checks the Python package against its SHA256).
 
 ## Install with your own Python
 
@@ -97,10 +97,10 @@ Windows toast notifications are often turned off, or held back while a game runs
 python -m unittest discover -s tests
 ```
 
-They also run on GitHub Actions (Windows, Python 3.9 to 3.13), including a smoke test against the real Windows counters.
+They also run on GitHub Actions (Windows, Python 3.9 to 3.14, plus the setup on a runner without Python), including a smoke test against the real Windows counters.
 
 ---
 
-**Deutsch, kurz:** Unsichtbarer Leistungswächter für Windows. Er prüft RAM, Auslagerung, CPU, Datenträgerlast und freien Speicherplatz. Bei Engpässen zeigt er oben rechts eine kurze Einblendung, die keinen Fokus nimmt, und nennt die größten Verbraucher. Installieren mit `powershell -ExecutionPolicy Bypass -File install.ps1`, entfernen mit `uninstall.ps1` (gleicher Aufruf). Er braucht nur Python und keine weiteren Pakete.
+**Deutsch, kurz:** Unsichtbarer Leistungswächter für Windows. Er prüft RAM, Auslagerung, CPU, Datenträgerlast und freien Speicherplatz. Bei Engpässen zeigt er oben rechts eine kurze Einblendung, die keinen Fokus nimmt, und nennt die größten Verbraucher. Am einfachsten mit dem Setup aus dem [neuesten Release](https://github.com/CalyieX/perf-watcher/releases/latest) (bringt sein eigenes Python mit, keine Adminrechte). Mit eigenem Python: installieren mit `powershell -ExecutionPolicy Bypass -File install.ps1`, entfernen mit `uninstall.ps1` (gleicher Aufruf). Er braucht keine weiteren Pakete.
 
 MIT License · K&K Wonderland
