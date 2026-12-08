@@ -16,6 +16,10 @@ perf-watcher sits invisibly in the background and, when RAM, CPU or a disk runs 
 - **Tiny:** about 18 MB RAM and no measurable CPU. One small Setup.exe, no admin rights, nothing else to install.
 - **Tray icon** for status, options and quit; *Start with Windows* on/off in the tray and in Windows' own startup list.
 
+<img src="docs/startup-settings.png" alt="perf-watcher in Settings > Apps > Startup, with its own name and switch" width="560">
+
+*Listed as perf-watcher in Settings > Apps > Startup and Task Manager, with Windows' own on/off switch.*
+
 ## What it watches
 
 | What | Alert when (default) |
