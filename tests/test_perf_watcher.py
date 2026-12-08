@@ -22,6 +22,13 @@ def kinds(alerts):
     return [k for k, _ in alerts]
 
 
+class LanguageTest(unittest.TestCase):
+    def test_setting_wins_auto_follows_windows(self):
+        self.assertEqual(pw.pick_language("en"), "en")
+        self.assertEqual(pw.pick_language("de"), "de")
+        self.assertEqual(pw.pick_language("auto"), "de" if pw._is_german() else "en")
+
+
 class HelperTest(unittest.TestCase):
     def test_repeated_names_are_summed(self):
         # regression 08.12.2026: PDH repeats 'claude' for each process; a dict kept only one

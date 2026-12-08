@@ -8,6 +8,7 @@ function Test-Running {
 }
 
 Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'perf-watcher' -ErrorAction SilentlyContinue
+Remove-Item (Join-Path ([Environment]::GetFolderPath('Startup')) 'perf-watcher.lnk') -ErrorAction SilentlyContinue
 $was = Test-Running
 try {
     $e = [System.Threading.EventWaitHandle]::OpenExisting('Local\perf-watcher-stop')

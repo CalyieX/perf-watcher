@@ -15,7 +15,7 @@ A tiny, invisible performance watchdog for Windows. It runs in the background wi
 
 Each alert names the heaviest programs: by private memory for RAM, by committed memory for commit, by CPU share for CPU and by MB/s for disk. Alerts of the same check share one notice. The same alert repeats at most every 10 minutes.
 
-- **No dependencies:** standard library only (ctypes). Counters come from Windows PDH with English counter names, so it works with every Windows display language. Messages are in German on German Windows and in English everywhere else.
+- **No dependencies:** standard library only (ctypes). Counters come from Windows PDH with English counter names, so it works with every Windows display language. Messages are in German on German Windows and in English everywhere else; to choose, put `"language": "en"` (or `"de"`, `"auto"`) into `settings.json` in the data folder and restart it.
 - **Light:** measured on a 16 GB laptop, it used about 18 MB private memory and no measurable CPU at the default 10 s interval. The per-process list is only collected when an alert fires; the status file and drive space are refreshed once a minute.
 
 ## Install
@@ -28,7 +28,7 @@ cd perf-watcher
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-This starts it right away and adds it to Windows startup for the current user (registry `Run` key, no admin needed). The startup entry points to this folder: if you move the folder, run `install.ps1` again.
+This starts it right away and adds it to Windows startup for the current user (a `perf-watcher` shortcut in the Startup folder, no admin needed; Task Manager lists it by that name). The startup entry points to this folder: if you move the folder, run `install.ps1` again.
 
 Options go after the script name. Running `install.ps1` again replaces the running copy:
 

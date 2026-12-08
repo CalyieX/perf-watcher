@@ -6,10 +6,12 @@ import threading
 import time
 import unittest
 import uuid
+import winreg
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 os.environ["PERF_WATCHER_NAME"] = "-test-" + uuid.uuid4().hex[:8]  # never touch the real Run value
+os.environ["PERF_WATCHER_STARTUP_DIR"] = tempfile.mkdtemp()      # nor the real Startup folder
 import tray  # noqa: E402
 
 
@@ -21,6 +23,20 @@ class SettingsTest(unittest.TestCase):
         s.notices = False
         s.save()
         self.assertFalse(tray.Settings(p).notices)
+
+    def test_language_round_trip_and_kept_by_tray_toggles(self):
+        p = os.path.join(tempfile.mkdtemp(), "settings.json")
+        self.assertEqual(tray.Settings(p).language, "auto")
+        with open(p, "w") as f:
+            f.write('{"language": "en"}')
+        s = tray.Settings(p)
+        self.assertEqual(s.language, "en")
+        s.notices = False
+        s.save()  # a tray toggle must not drop the language
+        self.assertEqual(tray.Settings(p).language, "en")
+        with open(p, "w") as f:
+            f.write('{"language": "fr"}')
+        self.assertEqual(tray.Settings(p).language, "auto")  # unknown value: default
 
     def test_broken_file_falls_back_to_default(self):
         p = os.path.join(tempfile.mkdtemp(), "settings.json")
@@ -34,16 +50,27 @@ class AutostartTest(unittest.TestCase):
         if "-test-" in tray.run_value_name():  # (never remove the real "perf-watcher" value)
             tray.autostart_set(False, "")
 
-    def test_toggle_writes_and_removes_only_our_value(self):
+    def test_toggle_creates_and_removes_only_our_shortcut(self):
         self.assertIn("-test-", tray.run_value_name())
         self.assertFalse(tray.autostart_get())
-        cmd = tray.autostart_command(os.path.join(ROOT, "perf_watcher.py"), ["--cpu", "95"])
-        self.assertIn('"--cpu" "95"', cmd)
-        tray.autostart_set(True, cmd)
+        exe, args = tray.autostart_command(os.path.join(ROOT, "perf_watcher.py"), ["--cpu", "95"])
+        self.assertIn('"--cpu" "95"', args)
+        tray.autostart_set(True, (exe, args))
+        self.assertTrue(os.path.exists(tray.shortcut_path()))
+        self.assertTrue(tray.shortcut_path().endswith(tray.run_value_name() + ".lnk"))
         self.assertTrue(tray.autostart_get())
-        tray.autostart_set(False, cmd)
+        tray.autostart_set(False, (exe, args))
         self.assertFalse(tray.autostart_get())
-        tray.autostart_set(False, cmd)  # removing twice is fine
+        tray.autostart_set(False, (exe, args))  # removing twice is fine
+
+    def test_old_run_value_is_replaced_never_kept_twice(self):
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, tray.RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+            winreg.SetValueEx(k, tray.run_value_name(), 0, winreg.REG_SZ, "x")
+        self.assertTrue(tray.autostart_get())
+        tray.autostart_set(True, tray.autostart_command(os.path.join(ROOT, "perf_watcher.py"), []))
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, tray.RUN_KEY) as k:
+            self.assertRaises(OSError, winreg.QueryValueEx, k, tray.run_value_name())
+        self.assertTrue(tray.autostart_get())
 
 
 class IconTest(unittest.TestCase):

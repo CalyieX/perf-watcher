@@ -12,6 +12,7 @@ from __future__ import annotations
 import ctypes
 import json
 import os
+import subprocess
 import sys
 import threading
 import winreg
@@ -126,22 +127,31 @@ MENU = {
 
 # ---------------------------------------------------------------- settings and autostart (testable without a window)
 
+LANGUAGES = ("auto", "en", "de")
+
+
 class Settings:
-    """settings.json in the data folder: the one place for options changed from the tray."""
+    """settings.json in the data folder: the one place for options (tray toggles and the language).
+
+    language: "auto" (German on German Windows, else English), "en" or "de"; read at start."""
 
     def __init__(self, path):
         self.path = path
         self.notices = True
+        self.language = "auto"
         try:
             with open(path, encoding="utf-8") as f:
-                self.notices = bool(json.load(f).get("notices", True))
+                data = json.load(f)
+            self.notices = bool(data.get("notices", True))
+            if data.get("language") in LANGUAGES:
+                self.language = data["language"]
         except (OSError, ValueError, AttributeError):
             pass
 
     def save(self):
         try:
             with open(self.path, "w", encoding="utf-8") as f:
-                json.dump({"notices": self.notices}, f)
+                json.dump({"notices": self.notices, "language": self.language}, f)
         except OSError:
             pass
 
@@ -150,15 +160,37 @@ def run_value_name():
     return "perf-watcher" + os.environ.get("PERF_WATCHER_NAME", "")
 
 
+def startup_dir():
+    """The user's Startup folder. A shortcut there shows as "perf-watcher" in Task Manager's startup list;
+    a Run value pointing at pythonw.exe shows only as "Python" (the exe's file description)."""
+    return os.environ.get("PERF_WATCHER_STARTUP_DIR") or os.path.join(
+        os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs", "Startup")
+
+
+def shortcut_path():
+    return os.path.join(startup_dir(), run_value_name() + ".lnk")
+
+
 def autostart_command(script, extra_args):
-    """The same command install.ps1 writes: "pythonw" "script" "arg" ..."""
+    """(exe, arguments) for the shortcut, the same install.ps1 creates: pythonw "script" "arg" ..."""
     exe = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
     if not os.path.exists(exe):
         exe = sys.executable
-    return " ".join([f'"{exe}"', f'"{script}"'] + [f'"{a}"' for a in extra_args])
+    return exe, " ".join([f'"{script}"'] + [f'"{a}"' for a in extra_args])
+
+
+def _remove_run_value():
+    """Older versions started from the Run key; never keep both (it would start twice)."""
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+            winreg.DeleteValue(k, run_value_name())
+    except OSError:
+        pass
 
 
 def autostart_get():
+    if os.path.exists(shortcut_path()):
+        return True
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
             winreg.QueryValueEx(k, run_value_name())
@@ -168,15 +200,26 @@ def autostart_get():
 
 
 def autostart_set(on, command):
-    """On: write the Run value (creating the key if a fresh profile has none). Off: remove it."""
-    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
-        if on:
-            winreg.SetValueEx(k, run_value_name(), 0, winreg.REG_SZ, command)
-        else:
-            try:
-                winreg.DeleteValue(k, run_value_name())
-            except FileNotFoundError:
-                pass
+    """On: create the Startup shortcut (via WScript.Shell, hidden PowerShell). Off: remove it.
+    Either way an old Run value goes, so it never starts twice."""
+    _remove_run_value()
+    path = shortcut_path()
+    if not on:
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        return
+    exe, args = command
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    q = lambda s: "'" + s.replace("'", "''") + "'"  # PowerShell single-quoted literal
+    ps = (f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut({q(path)});"
+          f"$s.TargetPath={q(exe)};$s.Arguments={q(args)};$s.WorkingDirectory={q(os.path.dirname(exe))};"
+          f"$s.Description='perf-watcher';$s.Save()")
+    subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps], check=True,
+                   stdin=subprocess.DEVNULL, capture_output=True, timeout=30, creationflags=0x08000000)
+    if not os.path.exists(path):
+        raise OSError(f"shortcut not created: {path}")
 
 
 # ---------------------------------------------------------------- the dot

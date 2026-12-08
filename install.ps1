@@ -53,10 +53,16 @@ for ($i = 0; $i -lt 25 -and -not (Test-Running); $i++) { Start-Sleep -Millisecon
 Start-Sleep -Seconds 3   # it must still be running after its first checks
 if (-not (Test-Running)) { throw 'perf-watcher did not start or stopped again. Try: python perf_watcher.py --once' }
 
-$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-# a fresh user profile may not have the Run key yet (never New-Item -Force: that would wipe an existing key)
-if (-not (Test-Path $runKey)) { New-Item -Path $runKey | Out-Null }
-Set-ItemProperty $runKey -Name 'perf-watcher' -Value $command
+# start with Windows: a shortcut in the Startup folder (Task Manager lists it as "perf-watcher";
+# a Run value for pythonw.exe would only show as "Python"). An old Run value goes, so it never starts twice.
+Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'perf-watcher' -ErrorAction SilentlyContinue
+$startup = [Environment]::GetFolderPath('Startup')
+$lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $startup 'perf-watcher.lnk'))
+$lnk.TargetPath = $pythonw
+$lnk.Arguments = "`"$script`" $extra".Trim()
+$lnk.WorkingDirectory = Split-Path $pythonw
+$lnk.Description = 'perf-watcher'
+$lnk.Save()
 # Windows 11 puts a new tray icon into the overflow (^); show ours on the taskbar (best effort, the user can change it)
 $nis = 'HKCU:\Control Panel\NotifyIconSettings'
 if (Test-Path $nis) {

@@ -65,6 +65,13 @@ def _is_german() -> bool:
         return False
 
 
+def pick_language(setting: str) -> str:
+    """settings.json "language": "en" or "de" as set; "auto" (default) follows the Windows display language."""
+    if setting in ("en", "de"):
+        return setting
+    return "de" if _is_german() else "en"
+
+
 TEXTS = {
     "en": {
         "ram": "RAM low: {free:.1f} GB free",
@@ -485,7 +492,10 @@ def run(args):
     d = data_dir()
     status_path = os.path.join(d, "status.txt")
     log = Log(os.path.join(d, "alerts.log"))
-    texts = TEXTS["de" if _is_german() else "en"]
+    import tray as tray_mod  # (settings + tray code; creates no window unless the tray starts)
+    settings = tray_mod.Settings(os.path.join(d, "settings.json"))
+    lang = pick_language(settings.language)
+    texts = TEXTS[lang]
     host = os.environ.get("COMPUTERNAME", "PC")
 
     mutex = None
@@ -515,13 +525,10 @@ def run(args):
     for key in pdh.missing:
         log.write(f"{key}: {texts['missing']}")
 
-    tray = settings = None
+    tray = None
     last = {"line": "", "alert": "", "alert_t": 0.0}
     if not args.once and not args.no_tray:
         try:
-            import tray as tray_mod  # (only loaded with the tray: --no-tray costs nothing)
-            settings = tray_mod.Settings(os.path.join(d, "settings.json"))
-            lang = "de" if _is_german() else "en"
 
             def on_status():
                 body = last["line"] + (f"\n{last['alert']}" if last["alert"] else "")
