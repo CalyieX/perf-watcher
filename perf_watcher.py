@@ -24,8 +24,10 @@ from ctypes import wintypes as wt
 
 GB = 1024 ** 3
 HERE = os.path.dirname(os.path.abspath(__file__))
-STOP_EVENT = "Local\\perf-watcher-stop"
-RUN_MUTEX = "Local\\perf-watcher-running"
+# PERF_WATCHER_NAME lets tests run a private copy next to an installed one
+_NAME = "perf-watcher" + os.environ.get("PERF_WATCHER_NAME", "")
+STOP_EVENT = f"Local\\{_NAME}-stop"
+RUN_MUTEX = f"Local\\{_NAME}-running"
 LOG_MAX_BYTES = 1_000_000
 STATUS_EVERY_S = 60       # status.txt and drive space are refreshed this often
 MIN_DRIVE_GB = 16.0       # smaller volumes (recovery/OEM partitions) are ignored
@@ -36,6 +38,7 @@ k32.CreateEventW.restype = wt.HANDLE
 k32.OpenEventW.argtypes = [wt.DWORD, wt.BOOL, wt.LPCWSTR]
 k32.OpenEventW.restype = wt.HANDLE
 k32.SetEvent.argtypes = [wt.HANDLE]
+k32.ResetEvent.argtypes = [wt.HANDLE]
 k32.CreateMutexW.argtypes = [wt.LPVOID, wt.BOOL, wt.LPCWSTR]
 k32.CreateMutexW.restype = wt.HANDLE
 k32.WaitForSingleObject.argtypes = [wt.HANDLE, wt.DWORD]
@@ -46,7 +49,7 @@ k32.GetDiskFreeSpaceExW.argtypes = [wt.LPCWSTR, ctypes.POINTER(ctypes.c_ulonglon
 k32.GetDriveTypeW.argtypes = [wt.LPCWSTR]
 ERROR_ALREADY_EXISTS = 183
 EVENT_MODIFY_STATE = 0x0002
-WAIT_OBJECT_0 = 0
+WAIT_OBJECT_0, WAIT_TIMEOUT = 0, 0x102
 
 
 def stamp(t=None) -> str:
@@ -341,7 +344,9 @@ class Detector:
         if s.drives is not None:
             for drive, (free, total) in s.drives.items():
                 low = free < lim.drive_free_gb or (total > 0 and 100.0 * free / total < lim.drive_free_pct)
-                if low and drive not in self.drive_low:
+                # report when a drive becomes low; the cooldown stops a drive that
+                # hovers around the limit from alerting every minute
+                if low and drive not in self.drive_low and self._fire("disk_free:" + drive, s.t):
                     out.append(("disk_free", {"drive": drive, "free": free}))
                 if low:
                     self.drive_low.add(drive)
@@ -477,6 +482,10 @@ def run(args):
         if ctypes.get_last_error() == ERROR_ALREADY_EXISTS:
             return 0  # already running
     stop = k32.CreateEventW(None, True, False, STOP_EVENT)
+    if stop:
+        # an earlier stop request can keep the event alive and set (someone still holds
+        # a handle); this copy owns the mutex now, so start with a clear signal
+        k32.ResetEvent(stop)
 
     limits = Limits(ram_free_gb=args.ram_free_gb, cpu_pct=args.cpu, disk_busy_pct=args.disk_busy,
                     sustain_s=0 if args.once else args.sustain, cooldown_s=args.cooldown,
@@ -485,7 +494,11 @@ def run(args):
     counters = dict(SYSTEM_COUNTERS)
     if not args.gpu:  # GPU is info only and the counter with the most instances: opt-in
         counters.pop("gpu")
-    pdh = Pdh(counters)
+    try:
+        pdh = Pdh(counters)
+    except Exception as e:  # under pythonw nobody would see this otherwise
+        log.write(f"ERROR start failed: {e!r}")
+        raise
     for key in pdh.missing:
         log.write(f"{key}: {texts['missing']}")
     time.sleep(1.0)  # rate counters need two readings
@@ -507,11 +520,18 @@ def run(args):
                 log.error(e)
             if args.once:
                 break
-            if k32.WaitForSingleObject(stop, args.interval * 1000) == WAIT_OBJECT_0:
+            if not stop:  # no event (should not happen): plain sleep, never a busy loop
+                time.sleep(args.interval)
+                continue
+            r = k32.WaitForSingleObject(stop, args.interval * 1000)
+            if r == WAIT_OBJECT_0:
                 break
+            if r != WAIT_TIMEOUT:  # WAIT_FAILED: avoid spinning
+                time.sleep(args.interval)
     finally:
         pdh.close()
-        k32.CloseHandle(stop)
+        if stop:
+            k32.CloseHandle(stop)
         if mutex:
             k32.CloseHandle(mutex)
     return 0

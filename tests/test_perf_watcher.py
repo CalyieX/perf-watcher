@@ -107,6 +107,13 @@ class DetectorTest(unittest.TestCase):
         self.d.check(sample(3000, drives={"C:": (100.0, 500.0)}))
         self.assertEqual(kinds(self.d.check(sample(3010, drives=low))), ["disk_free"])
 
+    def test_drive_hovering_at_the_limit_alerts_once_per_cooldown(self):
+        low, ok = {"C:": (4.9, 500.0)}, {"C:": (5.1, 500.0)}
+        fired = 0
+        for t in range(0, 600, 60):
+            fired += len(self.d.check(sample(t, drives=low if (t // 60) % 2 == 0 else ok)))
+        self.assertEqual(fired, 1)
+
     def test_drive_percent_rule(self):
         # 40 GB free of 1000 GB is under 5 %, although more than 5 GB
         got = self.d.check(sample(0, drives={"E:": (40.0, 1000.0)}))
@@ -159,24 +166,62 @@ class WindowsSmokeTest(unittest.TestCase):
         self.assertTrue(s.drives)
         self.assertTrue(pw.top_processes("ram"))
 
+    def setUp(self):
+        # private object names, so an installed watcher on this PC does not interfere
+        self.suffix = f"-test{os.getpid()}"
+        self.env = dict(os.environ, LOCALAPPDATA=tempfile.mkdtemp(), PERF_WATCHER_NAME=self.suffix)
+        self.cmd = [sys.executable, os.path.join(ROOT, "perf_watcher.py"), "--no-overlay", "--interval", "2"]
+
+    def _event(self, access):
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenEventW.restype = ctypes.c_void_p
+        return k, k.OpenEventW(access, False, f"Local\\perf-watcher{self.suffix}-stop")
+
+    def _stop(self):
+        k, h = self._event(0x0002)
+        if h:
+            k.SetEvent(ctypes.c_void_p(h))
+            k.CloseHandle(ctypes.c_void_p(h))
+        return bool(h)
+
     def test_start_twice_then_stop(self):
-        # Spock 1: second copy exits, stop works at once (no stale stop file)
-        env = dict(os.environ, LOCALAPPDATA=tempfile.mkdtemp())
-        cmd = [sys.executable, os.path.join(ROOT, "perf_watcher.py"), "--no-overlay", "--interval", "30"]
-        first = subprocess.Popen(cmd, env=env)
+        # Spock 1: second copy exits, stop works at once
+        first = subprocess.Popen(self.cmd, env=self.env)
         try:
             time.sleep(3)
             self.assertIsNone(first.poll(), "first copy must keep running")
-            second = subprocess.run(cmd, env=env, timeout=20)
+            second = subprocess.run(self.cmd, env=self.env, timeout=20)
             self.assertEqual(second.returncode, 0)
             t0 = time.time()
-            self.assertTrue(pw.signal_stop())
+            self.assertTrue(self._stop())
             first.wait(timeout=10)
             self.assertLess(time.time() - t0, 5, "stop must not wait for the interval")
-            self.assertTrue(os.path.exists(os.path.join(env["LOCALAPPDATA"], "perf-watcher", "status.txt")))
+            status = os.path.join(self.env["LOCALAPPDATA"], "perf-watcher", "status.txt")
+            self.assertTrue(os.path.exists(status))
         finally:
             if first.poll() is None:
                 first.kill()
+
+    def test_new_copy_survives_a_stop_signal_left_set(self):
+        # Spock, 2nd review: an installer that set the stop event and still holds the
+        # handle keeps it alive and set; the next copy must not quit at once
+        first = subprocess.Popen(self.cmd, env=self.env)
+        time.sleep(2)  # the event exists only once the watcher runs
+        k, held = self._event(0x001F0003)  # EVENT_ALL_ACCESS, kept open on purpose
+        self.assertTrue(held, "watcher did not create its stop event")
+        try:
+            k.SetEvent(ctypes.c_void_p(held))
+            first.wait(timeout=10)
+            second = subprocess.Popen(self.cmd, env=self.env)
+            time.sleep(6)
+            self.assertIsNone(second.poll(), "new copy quit because of the old stop signal")
+            self._stop()
+            second.wait(timeout=10)
+        finally:
+            k.CloseHandle(ctypes.c_void_p(held))
+            for p in (first, locals().get("second")):
+                if p is not None and p.poll() is None:
+                    p.kill()
 
 
 if __name__ == "__main__":

@@ -9,7 +9,11 @@ function Test-Running {
 
 Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'perf-watcher' -ErrorAction SilentlyContinue
 $was = Test-Running
-try { [System.Threading.EventWaitHandle]::OpenExisting('Local\perf-watcher-stop').Set() | Out-Null } catch {}
+try {
+    $e = [System.Threading.EventWaitHandle]::OpenExisting('Local\perf-watcher-stop')
+    $e.Set() | Out-Null
+    $e.Dispose()
+} catch {}
 for ($i = 0; $i -lt 25 -and (Test-Running); $i++) { Start-Sleep -Milliseconds 200 }
 
 if (Test-Running) { Write-Warning 'Removed from startup, but it is still running. End pythonw.exe in Task Manager.' }

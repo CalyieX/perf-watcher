@@ -26,7 +26,11 @@ function Test-Running {
 }
 
 # stop a running copy and wait until it is gone
-try { [System.Threading.EventWaitHandle]::OpenExisting('Local\perf-watcher-stop').Set() | Out-Null } catch {}
+try {
+    $e = [System.Threading.EventWaitHandle]::OpenExisting('Local\perf-watcher-stop')
+    $e.Set() | Out-Null
+    $e.Dispose()   # an open handle would keep the set event alive for the next copy
+} catch {}
 for ($i = 0; $i -lt 50 -and (Test-Running); $i++) { Start-Sleep -Milliseconds 200 }
 if (Test-Running) { throw 'The running perf-watcher did not stop. Close it in Task Manager (pythonw.exe) and try again.' }
 
@@ -46,7 +50,8 @@ try {
     Start-Process -FilePath $pythonw -ArgumentList (@("`"$script`"") + (@($Options) | Where-Object { $_ }))
 }
 for ($i = 0; $i -lt 25 -and -not (Test-Running); $i++) { Start-Sleep -Milliseconds 200 }
-if (-not (Test-Running)) { throw 'perf-watcher did not start. Try: python perf_watcher.py --once' }
+Start-Sleep -Seconds 3   # it must still be running after its first checks
+if (-not (Test-Running)) { throw 'perf-watcher did not start or stopped again. Try: python perf_watcher.py --once' }
 
 Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'perf-watcher' -Value $command
 "perf-watcher installed and running. It starts with Windows from: $PSScriptRoot"
