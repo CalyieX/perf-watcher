@@ -60,8 +60,8 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch 'Python' }) -join ';'
-          if (Get-Command python -ErrorAction SilentlyContinue) { throw 'python still on the PATH' }
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'python.exe')) -and -not (Test-Path (Join-Path $_ 'py.exe')) -and $_ -notmatch 'Python' }) -join ';'
+          foreach ($c in 'python', 'py', 'pythonw') { if (Get-Command $c -ErrorAction SilentlyContinue) { throw "$c still on the PATH: $((Get-Command $c).Source)" } }
           function Test-Running { try { [System.Threading.Mutex]::OpenExisting('Local\perf-watcher-running').Dispose(); $true } catch { $false } }
           $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
           $app = Join-Path $env:LOCALAPPDATA 'Programs\perf-watcher'
