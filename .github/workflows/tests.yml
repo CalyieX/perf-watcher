@@ -30,6 +30,7 @@ jobs:
           function Test-Running { try { [System.Threading.Mutex]::OpenExisting('Local\perf-watcher-running').Dispose(); $true } catch { $false } }
           $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
           $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'perf-watcher.lnk'
+          if (-not (Test-Path $run)) { New-Item $run | Out-Null }   # a fresh runner may not have the key yet
           New-ItemProperty $run -Name 'perf-watcher' -Value 'old' -Force | Out-Null   # an install before 1.1
           .\install.ps1 --no-overlay
           if (-not (Test-Running)) { throw 'not running after install' }
@@ -67,6 +68,7 @@ jobs:
           $app = Join-Path $env:LOCALAPPDATA 'Programs\perf-watcher'
           $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'perf-watcher.lnk'
           $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'perf-watcher.lnk'
+          if (-not (Test-Path $run)) { New-Item $run | Out-Null }   # a fresh runner may not have the key yet
           New-ItemProperty $run -Name 'perf-watcher' -Value 'old' -Force | Out-Null   # an install before 1.1
           $setup = (Get-ChildItem dist\perf-watcher-setup-*.exe).FullName
           $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$PWD\dist\install.log" -PassThru
