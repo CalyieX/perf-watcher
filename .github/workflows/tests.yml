@@ -14,3 +14,29 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m unittest discover -s tests -v
       - run: python perf_watcher.py --once --no-overlay
+
+  install:
+    # the real installer on a clean machine: other user, Windows PowerShell 5.1, no admin steps
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install, reinstall, uninstall
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Test-Running { try { [System.Threading.Mutex]::OpenExisting('Local\perf-watcher-running').Dispose(); $true } catch { $false } }
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          .\install.ps1 --no-overlay
+          if (-not (Test-Running)) { throw 'not running after install' }
+          if (-not (Get-ItemProperty $run -Name 'perf-watcher' -ErrorAction SilentlyContinue)) { throw 'Run key missing' }
+          .\install.ps1 --no-overlay --cpu 95
+          if (-not (Test-Running)) { throw 'not running after reinstall' }
+          if ((Get-ItemProperty $run).'perf-watcher' -notmatch '--cpu') { throw 'reinstall did not take the new options' }
+          .\uninstall.ps1
+          Start-Sleep -Seconds 2
+          if (Test-Running) { throw 'still running after uninstall' }
+          if (Get-ItemProperty $run -Name 'perf-watcher' -ErrorAction SilentlyContinue) { throw 'Run key left behind' }
+          'install/reinstall/uninstall OK'
