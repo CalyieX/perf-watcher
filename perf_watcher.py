@@ -482,7 +482,8 @@ def run(args):
         if ctypes.get_last_error() == ERROR_ALREADY_EXISTS:
             return 0  # already running
     stop = k32.CreateEventW(None, True, False, STOP_EVENT)
-    if stop:
+    if stop and not args.once:
+        # (--once never owns the mutex and must not swallow a stop meant for a running copy)
         # an earlier stop request can keep the event alive and set (someone still holds
         # a handle); this copy owns the mutex now, so start with a clear signal
         k32.ResetEvent(stop)
