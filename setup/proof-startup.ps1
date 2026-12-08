@@ -57,6 +57,25 @@ $result.TrayEntry = @(Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -Er
     Where-Object { $_.ExecutablePath -eq $app } | ForEach-Object { "ExecutablePath=$($_.ExecutablePath) InitialTooltip=$($_.InitialTooltip) IsPromoted=$($_.IsPromoted)" })
 $result.StartupCommand = @(Get-CimInstance Win32_StartupCommand | Where-Object Command -like '*perf_watcher*' | ForEach-Object { "$($_.Caption) | $($_.Location) | $($_.Command)" })
 
+# the tray menu with Options open, for the README (best effort: never fails the proof). Opened by the message the tray
+# icon sends on a right-click; the arrow keys are posted to the tray window's thread, whose menu loop reads them.
+try {
+    Add-Type -Namespace PW -Name U -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string name);
+[DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+'@
+    $h = [PW.U]::FindWindowW('PerfWatcherTray', $null)
+    [PW.U]::PostMessageW($h, 0x414, [IntPtr]::Zero, [IntPtr]0x205) | Out-Null   # WM_APP_TRAY, WM_RBUTTONUP
+    Start-Sleep -Seconds 2
+    foreach ($vk in 0x28, 0x28, 0x27) {                                              # down, down, right: Options open
+        [PW.U]::PostMessageW($h, 0x100, [IntPtr]$vk, [IntPtr]::Zero) | Out-Null
+        Start-Sleep -Milliseconds 400
+    }
+    Start-Sleep -Seconds 1
+    Save-Screen 'tray-menu'
+    foreach ($i in 1, 2) { [PW.U]::PostMessageW($h, 0x100, [IntPtr]0x1B, [IntPtr]::Zero) | Out-Null }
+} catch { "tray screenshot: $_" }
+
 $result | ConvertTo-Json | Tee-Object (Join-Path $Out 'result.json')
 if (-not ($result.TaskManager -contains 'perf-watcher')) { throw 'Task Manager does not list "perf-watcher"' }
 if (-not ($result.Settings -contains 'perf-watcher')) { throw 'Settings does not list "perf-watcher"' }
