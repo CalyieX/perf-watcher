@@ -6,7 +6,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+        python: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -29,14 +29,73 @@ jobs:
           $ErrorActionPreference = 'Stop'
           function Test-Running { try { [System.Threading.Mutex]::OpenExisting('Local\perf-watcher-running').Dispose(); $true } catch { $false } }
           $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'perf-watcher.lnk'
+          New-ItemProperty $run -Name 'perf-watcher' -Value 'old' -Force | Out-Null   # an install before 1.1
           .\install.ps1 --no-overlay
           if (-not (Test-Running)) { throw 'not running after install' }
-          if (-not (Get-ItemProperty $run -Name 'perf-watcher' -ErrorAction SilentlyContinue)) { throw 'Run key missing' }
+          if (-not (Test-Path $lnk)) { throw 'Startup shortcut missing' }
+          if (Get-ItemProperty $run -Name 'perf-watcher' -ErrorAction SilentlyContinue) { throw 'old Run value left behind' }
           .\install.ps1 --no-overlay --cpu 95
           if (-not (Test-Running)) { throw 'not running after reinstall' }
-          if ((Get-ItemProperty $run).'perf-watcher' -notmatch '--cpu') { throw 'reinstall did not take the new options' }
+          if ((New-Object -ComObject WScript.Shell).CreateShortcut($lnk).Arguments -notmatch '--cpu') { throw 'reinstall did not take the new options' }
           .\uninstall.ps1
           Start-Sleep -Seconds 2
           if (Test-Running) { throw 'still running after uninstall' }
-          if (Get-ItemProperty $run -Name 'perf-watcher' -ErrorAction SilentlyContinue) { throw 'Run key left behind' }
+          if (Test-Path $lnk) { throw 'Startup shortcut left behind' }
           'install/reinstall/uninstall OK'
+
+  setup:
+    # the Setup.exe: built from the repo, installed on a runner with Python taken off the PATH (it must run on its own
+    # bundled Python), then uninstalled. The tested setup is kept as an artifact: that file is the release asset.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: build
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") -and -not (Test-Path "$env:ProgramFiles\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          .\setup\build.ps1
+      - name: install, check, uninstall (no Python on the PATH)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch 'Python' }) -join ';'
+          if (Get-Command python -ErrorAction SilentlyContinue) { throw 'python still on the PATH' }
+          function Test-Running { try { [System.Threading.Mutex]::OpenExisting('Local\perf-watcher-running').Dispose(); $true } catch { $false } }
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\perf-watcher'
+          $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'perf-watcher.lnk'
+          $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'perf-watcher.lnk'
+          New-ItemProperty $run -Name 'perf-watcher' -Value 'old' -Force | Out-Null   # an install before 1.1
+          $setup = (Get-ChildItem dist\perf-watcher-setup-*.exe).FullName
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$PWD\dist\install.log" -PassThru
+          $p.WaitForExit()   # not -Wait: that waits for the started watcher too
+          if ($p.ExitCode -ne 0) { throw "setup exit code $($p.ExitCode)" }
+          for ($i = 0; $i -lt 50 -and -not (Test-Running); $i++) { Start-Sleep -Milliseconds 200 }
+          Start-Sleep -Seconds 3
+          if (-not (Test-Running)) { throw 'not running after the setup' }
+          $proc = Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Where-Object { $_.CommandLine -like '*perf_watcher.py*' }
+          if (-not $proc -or $proc.ExecutablePath -ne (Join-Path $app 'pythonw.exe')) { throw "not running on the bundled Python: $($proc.ExecutablePath)" }
+          if (-not (Test-Path $lnk)) { throw 'Startup shortcut missing' }
+          if ((New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath -ne (Join-Path $app 'pythonw.exe')) { throw 'Startup shortcut points elsewhere' }
+          if (-not (Test-Path $menu)) { throw 'Start menu shortcut missing' }
+          if (Get-ItemProperty $run -Name 'perf-watcher' -ErrorAction SilentlyContinue) { throw 'old Run value left behind' }
+          & (Join-Path $app 'python.exe') (Join-Path $app 'perf_watcher.py') --version
+          # the tray switch must see the setup's shortcut (same name as tray.shortcut_path)
+          & (Join-Path $app 'python.exe') -c "import sys; sys.path.insert(0, r'$app'); import tray; sys.exit(0 if tray.autostart_get() else 1)"
+          if ($LASTEXITCODE -ne 0) { throw 'tray does not see the shortcut' }
+          'installed and running: OK'
+          $u = Start-Process (Join-Path $app 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          $u.WaitForExit()
+          for ($i = 0; $i -lt 60 -and (Test-Path $app); $i++) { Start-Sleep -Seconds 1 }   # the uninstaller goes on in a copy of itself
+          if (Test-Running) { throw 'still running after uninstall' }
+          if (Test-Path $app) { Get-ChildItem $app -Recurse | Select-Object -ExpandProperty FullName; throw 'program folder left behind' }
+          if (Test-Path $lnk) { throw 'Startup shortcut left behind' }
+          if (Test-Path $menu) { throw 'Start menu shortcut left behind' }
+          'uninstalled: OK'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: setup
+          path: dist/

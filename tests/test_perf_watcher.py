@@ -230,6 +230,13 @@ class WindowsSmokeTest(unittest.TestCase):
                 if p is not None and p.poll() is None:
                     p.kill()
 
+    def test_runs_on_an_isolated_python(self):
+        # the setup's embeddable Python runs isolated (its ._pth file): the script's folder is not on sys.path,
+        # yet "import tray" must work, from any working folder
+        cmd = [sys.executable, "-I", os.path.join(ROOT, "perf_watcher.py"), "--once", "--no-overlay", "--no-tray"]
+        r = subprocess.run(cmd, env=self.env, cwd=tempfile.gettempdir(), capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

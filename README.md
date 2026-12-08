@@ -18,7 +18,13 @@ Each alert names the heaviest programs: by private memory for RAM, by committed 
 - **No dependencies:** standard library only (ctypes). Counters come from Windows PDH with English counter names, so it works with every Windows display language. Messages are in German on German Windows and in English everywhere else; to choose, put `"language": "en"` (or `"de"`, `"auto"`) into `settings.json` in the data folder and restart it.
 - **Light:** measured on a 16 GB laptop, it used about 18 MB private memory and no measurable CPU at the default 10 s interval. The per-process list is only collected when an alert fires; the status file and drive space are refreshed once a minute.
 
-## Install
+## Install (no Python needed)
+
+Download `perf-watcher-setup-<version>.exe` from the [latest release](https://github.com/CalyieX/perf-watcher/releases/latest) and run it. It brings its own Python (the official embeddable package from python.org), needs no admin rights and installs for the current user into `%LOCALAPPDATA%\Programs\perf-watcher`. It starts perf-watcher right away, adds a Start menu entry and, unless you untick it, a `perf-watcher` shortcut in the Startup folder. Uninstall it in *Settings > Apps*; the logs and settings in `%LOCALAPPDATA%\perf-watcher` stay.
+
+The setup is not code-signed, so Windows SmartScreen may warn the first time ("More info" > "Run anyway"). The release lists its SHA256. Silent install for scripts: `perf-watcher-setup-<version>.exe /VERYSILENT`. To build the setup yourself: Inno Setup 6, then `powershell -ExecutionPolicy Bypass -File setup\build.ps1` (it checks the Python package against its SHA256).
+
+## Install with your own Python
 
 You need Windows 10/11 and [Python 3.9+](https://www.python.org/downloads/) (the python.org installer is recommended over the Microsoft Store version: Store Python is a packaged app, so Windows quietly redirects its data folder to `%LOCALAPPDATA%\Packages\PythonSoftwareFoundation.Python.3.*\LocalCache\Local\perf-watcher` instead of the path `--where` shows).
 

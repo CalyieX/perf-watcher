@@ -22,6 +22,7 @@ import sys
 import time
 from ctypes import wintypes as wt
 
+__version__ = "1.1.0"  # the setup (setup/build.ps1) and the release tag take it from here
 GB = 1024 ** 3
 HERE = os.path.dirname(os.path.abspath(__file__))
 # PERF_WATCHER_NAME lets tests run a private copy next to an installed one
@@ -492,6 +493,8 @@ def run(args):
     d = data_dir()
     status_path = os.path.join(d, "status.txt")
     log = Log(os.path.join(d, "alerts.log"))
+    if HERE not in sys.path:  # an isolated Python (the setup's embeddable one, -I) does not add the script's folder
+        sys.path.insert(0, HERE)
     import tray as tray_mod  # (settings + tray code; creates no window unless the tray starts)
     settings = tray_mod.Settings(os.path.join(d, "settings.json"))
     lang = pick_language(settings.language)
@@ -598,6 +601,7 @@ def _interval(v):
 
 def parse(argv=None):
     p = argparse.ArgumentParser(description="Invisible Windows performance watchdog.")
+    p.add_argument("--version", action="version", version=f"perf-watcher {__version__}")
     p.add_argument("--interval", type=_interval, default=10, help="seconds between checks (10)")
     p.add_argument("--ram-free-gb", type=float, default=None,
                    help="alert below this much free RAM (default 10%% of installed, min 1 GB)")
