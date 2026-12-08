@@ -307,33 +307,6 @@ def autostart_set(on, command):
         raise OSError(f"shortcut not created: {path}")
 
 
-NOTIFY_SETTINGS = r"Control Panel\NotifyIconSettings"
-
-
-def promote_tray_icon(exe=None, root_key=None):
-    """Windows 11 puts a new tray icon into the overflow (^), so after the setup the user would see nothing at all.
-    Show ours on the taskbar once, only where Windows has no choice stored yet (IsPromoted missing): a user who moved
-    it back keeps that. True if an entry was promoted. Best effort, never raises. (install.ps1 does the same.)"""
-    exe = os.path.normcase(exe or sys.executable)
-    done = False
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, root_key or NOTIFY_SETTINGS) as root:
-            for i in range(winreg.QueryInfoKey(root)[0]):
-                try:
-                    with winreg.OpenKey(root, winreg.EnumKey(root, i), 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
-                        values = dict(winreg.EnumValue(k, j)[:2] for j in range(winreg.QueryInfoKey(k)[1]))
-                        if (os.path.normcase(str(values.get("ExecutablePath", ""))) == exe
-                                and str(values.get("InitialTooltip", "")).startswith("perf-watcher")
-                                and "IsPromoted" not in values):
-                            winreg.SetValueEx(k, "IsPromoted", 0, winreg.REG_DWORD, 1)
-                            done = True
-                except OSError:
-                    continue
-    except OSError:
-        pass
-    return done
-
-
 # ---------------------------------------------------------------- the dot
 
 PULSE = [(0.10, 0.55), (0.34, 0.55), (0.44, 0.30), (0.56, 0.78), (0.66, 0.48), (0.90, 0.48)]  # heartbeat line
@@ -452,17 +425,6 @@ class Tray:
     def _add(self):
         if not s32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(self._nid(NIF_MESSAGE | NIF_ICON | NIF_TIP))):
             self.log_error(RuntimeError("tray icon could not be added"))
-        elif not getattr(self, "_promoting", False):
-            self._promoting = True
-            threading.Thread(target=self._promote, name="perf-watcher-promote", daemon=True).start()
-
-    @staticmethod
-    def _promote():
-        """Windows writes the icon's NotifyIconSettings entry a moment after it is added: look for it for a minute."""
-        for _ in range(30):
-            if promote_tray_icon():
-                return
-            k32.Sleep(2000)
 
     def _loop(self):
         try:

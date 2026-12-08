@@ -94,47 +94,13 @@ class AutostartTest(unittest.TestCase):
             os.environ["PERF_WATCHER_STARTUP_DIR"] = old
 
 
-class PromoteTest(unittest.TestCase):
-    """The tray icon is put on the taskbar once, never against a choice the user made."""
-
-    def setUp(self):
-        self.key = r"Software\perf-watcher-test-" + uuid.uuid4().hex[:8]
-        self.exe = r"C:\Apps\perf-watcher\pythonw.exe"
-
-    def tearDown(self):
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.key) as root:
-            names = [winreg.EnumKey(root, i) for i in range(winreg.QueryInfoKey(root)[0])]
-        for n in names:
-            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, self.key + "\\" + n)
-        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, self.key)
-
-    def entry(self, name, **values):
-        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, self.key + "\\" + name, 0, winreg.KEY_SET_VALUE) as k:
-            for v, data in values.items():
-                winreg.SetValueEx(k, v, 0, winreg.REG_DWORD if isinstance(data, int) else winreg.REG_SZ, data)
-
-    def promoted(self, name):
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.key + "\\" + name) as k:
-            try:
-                return winreg.QueryValueEx(k, "IsPromoted")[0]
-            except OSError:
-                return None
-
-    def test_only_our_new_entry_is_promoted(self):
-        self.entry("ours", ExecutablePath=self.exe, InitialTooltip="perf-watcher\nRAM 40 %")
-        self.entry("moved_back", ExecutablePath=self.exe, InitialTooltip="perf-watcher", IsPromoted=0)
-        self.entry("other_app", ExecutablePath=self.exe, InitialTooltip="something else")
-        self.entry("other_python", ExecutablePath=r"C:\Python\pythonw.exe", InitialTooltip="perf-watcher")
-        self.assertTrue(tray.promote_tray_icon(self.exe, self.key))
-        self.assertEqual(self.promoted("ours"), 1)
-        self.assertEqual(self.promoted("moved_back"), 0)
-        self.assertIsNone(self.promoted("other_app"))
-        self.assertIsNone(self.promoted("other_python"))
-        self.assertFalse(tray.promote_tray_icon(self.exe, self.key))  # once only
-
-    def test_missing_key_is_fine(self):
-        self.entry("x", InitialTooltip="perf-watcher")
-        self.assertFalse(tray.promote_tray_icon(self.exe, self.key + r"\nothing"))
+class OverflowTest(unittest.TestCase):
+    def test_icon_is_never_pinned_to_the_taskbar(self):
+        # Calyie 08.12.2026: the icon belongs in the overflow (^) with the other programs, as Windows places it;
+        # neither the tray nor install.ps1 may set IsPromoted
+        for name in ("tray.py", "install.ps1", "perf_watcher.py"):
+            with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+                self.assertNotIn("IsPromoted", f.read(), name)
 
 
 class IconTest(unittest.TestCase):

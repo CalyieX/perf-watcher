@@ -59,8 +59,8 @@ an alert. Hover it for the current RAM, CPU and disk reading. Right-click (or le
 - **Options**: *Show notices* (on/off), *Start with Windows* (on/off), *Open log folder*
 - **Quit**: stops the watcher
 
-The icon is drawn in code (no image files) and costs no CPU while idle. `install.ps1` puts it on the taskbar instead of
-the Windows 11 overflow menu; turn that off in Windows' taskbar settings if you prefer. `--no-tray` runs without it.
+The icon is drawn in code (no image files) and costs no CPU while idle. On Windows 11 it sits in the overflow (^) with
+the other programs, as Windows places every new icon; drag it onto the taskbar if you want it always visible. `--no-tray` runs without it.
 
 ## Files
 

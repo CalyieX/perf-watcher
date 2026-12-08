@@ -65,6 +65,9 @@ jobs:
           $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'python.exe')) -and -not (Test-Path (Join-Path $_ 'py.exe')) -and $_ -notmatch 'Python' }) -join ';'
           foreach ($c in 'python', 'py', 'pythonw') { if (Get-Command $c -ErrorAction SilentlyContinue) { throw "$c still on the PATH: $((Get-Command $c).Source)" } }
           .\setup\test-setup.ps1 (Get-ChildItem dist\perf-watcher-setup-*.exe).FullName $oldPython
+      - name: startup entry name and tray place (Task Manager, Settings; screenshots in the artifact)
+        shell: powershell
+        run: .\setup\proof-startup.ps1 (Get-ChildItem dist\perf-watcher-setup-*.exe).FullName "$PWD\dist\proof"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
