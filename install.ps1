@@ -53,6 +53,9 @@ for ($i = 0; $i -lt 25 -and -not (Test-Running); $i++) { Start-Sleep -Millisecon
 Start-Sleep -Seconds 3   # it must still be running after its first checks
 if (-not (Test-Running)) { throw 'perf-watcher did not start or stopped again. Try: python perf_watcher.py --once' }
 
-Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'perf-watcher' -Value $command
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+# a fresh user profile may not have the Run key yet (never New-Item -Force: that would wipe an existing key)
+if (-not (Test-Path $runKey)) { New-Item -Path $runKey | Out-Null }
+Set-ItemProperty $runKey -Name 'perf-watcher' -Value $command
 "perf-watcher installed and running. It starts with Windows from: $PSScriptRoot"
 "Data: $(& $python "$script" --where)"
