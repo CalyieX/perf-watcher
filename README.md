@@ -1,8 +1,22 @@
 # perf-watcher
 
-A tiny, invisible performance watchdog for Windows. It runs in the background without a window and shows a short notice in the top right corner when the PC is under strain. The notice never takes focus and you can click through it, so it is safe while gaming.
+**Know why your PC is stuttering, without alt-tabbing out of your game.**
+perf-watcher sits invisibly in the background and, when RAM, CPU or a disk runs out, shows a short click-through notice that names the programs to blame. It never takes focus, so your game keeps running.
 
-![overlay](docs/overlay.png)
+[![Download](https://img.shields.io/github/v/release/CalyieX/perf-watcher?label=Download%20Setup.exe&color=2ea043)](https://github.com/CalyieX/perf-watcher/releases/latest)
+[![tests](https://github.com/CalyieX/perf-watcher/actions/workflows/tests.yml/badge.svg)](https://github.com/CalyieX/perf-watcher/actions/workflows/tests.yml)
+![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6)
+![RAM](https://img.shields.io/badge/RAM-~18%20MB-blue)
+[![License: MIT](https://img.shields.io/github/license/CalyieX/perf-watcher)](LICENSE)
+
+![A perf-watcher notice: RAM low, with the biggest programs](docs/overlay.png)
+
+- **Tells you the culprit:** every alert names the heaviest programs (by memory, CPU or disk MB/s), not just "high usage".
+- **Gaming-safe:** the notice is click-through, never steals focus and fades after a few seconds. No window, no console.
+- **Tiny:** about 18 MB RAM and no measurable CPU. One small Setup.exe, no admin rights, nothing else to install.
+- **Tray icon** for status, options and quit; *Start with Windows* on/off in the tray and in Windows' own startup list.
+
+## What it watches
 
 | What | Alert when (default) |
 |---|---|
