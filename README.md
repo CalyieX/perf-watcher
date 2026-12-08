@@ -1,0 +1,86 @@
+# perf-watcher
+
+A tiny, invisible performance watchdog for Windows. It runs in the background without a window and shows a short notice in the top right corner when the PC is under strain. The notice never takes focus and you can click through it, so it is safe while gaming.
+
+![overlay](docs/overlay.png)
+
+| What | Alert when (default) |
+|---|---|
+| RAM | free RAM under 10 % of installed RAM (at least 1 GB) |
+| Memory incl. page file (commit) | 90 % used |
+| CPU | 90 % or more for 60 s |
+| Disk activity | the busiest disk at 95 % or more for 60 s |
+| Free disk space | a fixed drive drops under 5 GB or 5 % free (once, when it happens; drives under 16 GB such as recovery partitions are skipped) |
+| GPU | only with `--gpu`, logged in the status line (games use 100 % on purpose) |
+
+Each alert names the heaviest programs: by private memory for RAM, by committed memory for commit, by CPU share for CPU and by MB/s for disk. Alerts of the same check share one notice. The same alert repeats at most every 10 minutes.
+
+- **No dependencies:** standard library only (ctypes). Counters come from Windows PDH with English counter names, so it works with every Windows display language. Messages are in German on German Windows and in English everywhere else.
+- **Light:** measured on a 16 GB laptop, it used about 18 MB private memory and no measurable CPU at the default 10 s interval. The per-process list is only collected when an alert fires; the status file and drive space are refreshed once a minute.
+
+## Install
+
+You need Windows 10/11 and [Python 3.9+](https://www.python.org/downloads/) (the python.org installer is recommended over the Microsoft Store version).
+
+```powershell
+git clone https://github.com/CalyieX/perf-watcher
+cd perf-watcher
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+This starts it right away and adds it to Windows startup for the current user (registry `Run` key, no admin needed). The startup entry points to this folder: if you move the folder, run `install.ps1` again.
+
+Options go after the script name. Running `install.ps1` again replaces the running copy:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1 --cpu 95 --ram-free-gb 2
+```
+
+Remove it:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File uninstall.ps1
+```
+
+To try it without installing: `python perf_watcher.py --once` runs one check and writes the files below.
+
+## Files
+
+Everything goes to `%LOCALAPPDATA%\perf-watcher\` (`python perf_watcher.py --where` prints the folder):
+
+- `status.txt`: the latest reading, refreshed once a minute
+- `alerts.log`: alerts and errors; rotated to `alerts.log.old` at about 1 MB
+
+## Options
+
+```
+--interval 10       seconds between checks (at least 1)
+--ram-free-gb N     RAM alert threshold in GB (default 10 % of installed, min 1)
+--cpu 90            CPU alert in %
+--disk-busy 95      disk activity alert in %
+--sustain 60        seconds CPU/disk must stay high
+--cooldown 600      seconds before the same alert repeats
+--no-overlay        log only, no on-screen notice
+--gpu               also log GPU load (off by default to keep it light)
+--once              single check, then exit
+--stop              stop the running watcher
+--where             print the data folder
+```
+
+## Why its own overlay instead of Windows notifications?
+
+Windows toast notifications are often turned off, or held back while a game runs. `overlay.py` is a plain Win32 popup with `WS_EX_NOACTIVATE`, shown with `SW_SHOWNOACTIVATE`. Windows does not activate such a window, so the game keeps focus. It shows over games in windowed or borderless mode, but not over exclusive full screen. The log is written either way.
+
+## Tests
+
+```powershell
+python -m unittest discover -s tests
+```
+
+They also run on GitHub Actions (Windows, Python 3.9 to 3.13), including a smoke test against the real Windows counters.
+
+---
+
+**Deutsch, kurz:** Unsichtbarer Leistungswächter für Windows. Er prüft RAM, Auslagerung, CPU, Datenträgerlast und freien Speicherplatz. Bei Engpässen zeigt er oben rechts eine kurze Einblendung, die keinen Fokus nimmt, und nennt die größten Verbraucher. Installieren mit `powershell -ExecutionPolicy Bypass -File install.ps1`, entfernen mit `uninstall.ps1` (gleicher Aufruf). Er braucht nur Python und keine weiteren Pakete.
+
+MIT License · K&K Wonderland
