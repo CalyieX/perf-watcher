@@ -20,7 +20,7 @@ Each alert names the heaviest programs: by private memory for RAM, by committed 
 
 ## Install
 
-You need Windows 10/11 and [Python 3.9+](https://www.python.org/downloads/) (the python.org installer is recommended over the Microsoft Store version).
+You need Windows 10/11 and [Python 3.9+](https://www.python.org/downloads/) (the python.org installer is recommended over the Microsoft Store version: Store Python is a packaged app, so Windows quietly redirects its data folder to `%LOCALAPPDATA%\Packages\PythonSoftwareFoundation.Python.3.*\LocalCache\Local\perf-watcher` instead of the path `--where` shows).
 
 ```powershell
 git clone https://github.com/CalyieX/perf-watcher

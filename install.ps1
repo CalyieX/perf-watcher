@@ -16,7 +16,7 @@ foreach ($cmd in @('py -3', 'python')) {
 }
 if (-not $python) { throw 'Python 3.9 or newer not found. Install it from https://www.python.org/downloads/ and run again.' }
 if ($python -match 'WindowsApps') {
-    Write-Warning 'Microsoft Store Python found. It works, but Windows keeps its files in a private folder; python.org Python is recommended.'
+    Write-Warning 'Microsoft Store Python found. It works, but Windows keeps its files in a private folder (%LOCALAPPDATA%\Packages\PythonSoftwareFoundation.Python.3.*\LocalCache\Local\perf-watcher); python.org Python is recommended.'
 }
 $pythonw = Join-Path (Split-Path $python) 'pythonw.exe'
 if (-not (Test-Path $pythonw)) { throw "pythonw.exe not found next to $python" }
