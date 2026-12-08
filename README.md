@@ -44,12 +44,25 @@ powershell -ExecutionPolicy Bypass -File uninstall.ps1
 
 To try it without installing: `python perf_watcher.py --once` runs one check and writes the files below.
 
+## Tray icon
+
+A small round icon with a pulse line sits in the notification area: green when all is fine, red for five minutes after
+an alert. Hover it for the current RAM, CPU and disk reading. Right-click (or left-click) for the menu:
+
+- **Status**: shows the latest reading and the last alert as an on-screen notice
+- **Options**: *Show notices* (on/off), *Start with Windows* (on/off), *Open log folder*
+- **Quit**: stops the watcher
+
+The icon is drawn in code (no image files) and costs no CPU while idle. `install.ps1` puts it on the taskbar instead of
+the Windows 11 overflow menu; turn that off in Windows' taskbar settings if you prefer. `--no-tray` runs without it.
+
 ## Files
 
 Everything goes to `%LOCALAPPDATA%\perf-watcher\` (`python perf_watcher.py --where` prints the folder):
 
 - `status.txt`: the latest reading, refreshed once a minute
 - `alerts.log`: alerts and errors; rotated to `alerts.log.old` at about 1 MB
+- `settings.json`: the tray options (only written when you change one)
 
 ## Options
 
@@ -61,6 +74,7 @@ Everything goes to `%LOCALAPPDATA%\perf-watcher\` (`python perf_watcher.py --whe
 --sustain 60        seconds CPU/disk must stay high
 --cooldown 600      seconds before the same alert repeats
 --no-overlay        log only, no on-screen notice
+--no-tray           no icon in the notification area
 --gpu               also log GPU load (off by default to keep it light)
 --once              single check, then exit
 --stop              stop the running watcher

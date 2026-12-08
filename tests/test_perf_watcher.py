@@ -170,7 +170,7 @@ class WindowsSmokeTest(unittest.TestCase):
         # private object names, so an installed watcher on this PC does not interfere
         self.suffix = f"-test{os.getpid()}"
         self.env = dict(os.environ, LOCALAPPDATA=tempfile.mkdtemp(), PERF_WATCHER_NAME=self.suffix)
-        self.cmd = [sys.executable, os.path.join(ROOT, "perf_watcher.py"), "--no-overlay", "--interval", "2"]
+        self.cmd = [sys.executable, os.path.join(ROOT, "perf_watcher.py"), "--no-overlay", "--no-tray", "--interval", "2"]
 
     def _event(self, access):
         k = ctypes.WinDLL("kernel32", use_last_error=True)

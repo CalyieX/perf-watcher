@@ -74,6 +74,7 @@ TEXTS = {
         "disk_free": "Drive {drive} almost full: {free:.1f} GB free",
         "top": "Top",
         "missing": "counter not available, check skipped",
+        "tray": "RAM {free:.1f}/{total:.0f} GB free, CPU {cpu}, disk {disk}",
     },
     "de": {
         "ram": "RAM knapp: {free:.1f} GB frei",
@@ -83,6 +84,7 @@ TEXTS = {
         "disk_free": "Laufwerk {drive} fast voll: {free:.1f} GB frei",
         "top": "Top",
         "missing": "Zähler nicht verfügbar, Prüfung übersprungen",
+        "tray": "RAM {free:.1f}/{total:.0f} GB frei, CPU {cpu}, Datenträger {disk}",
     },
 }
 
@@ -406,6 +408,16 @@ def status_line(s: Sample) -> str:
             f"gpu={f(s.gpu_pct)} {drives}").rstrip()
 
 
+TRAY_RED_S = 300  # the tray icon stays red this long after an alert
+
+
+def tray_tip(s: Sample, texts: dict) -> str:
+    """Short text for the tray tooltip / status (max 127 chars)."""
+    cpu = "-" if s.cpu_pct is None else f"{s.cpu_pct:.0f} %"
+    disk = "-" if s.disk_busy_pct is None else f"{s.disk_busy_pct:.0f} %"
+    return texts["tray"].format(free=s.ram_free_gb, total=s.ram_total_gb, cpu=cpu, disk=disk)
+
+
 # ---------------------------------------------------------------- running
 
 def take_sample(pdh: Pdh, with_drives: bool) -> Sample:
@@ -502,6 +514,30 @@ def run(args):
         raise
     for key in pdh.missing:
         log.write(f"{key}: {texts['missing']}")
+
+    tray = settings = None
+    last = {"line": "", "alert": "", "alert_t": 0.0}
+    if not args.once and not args.no_tray:
+        try:
+            import tray as tray_mod  # (only loaded with the tray: --no-tray costs nothing)
+            settings = tray_mod.Settings(os.path.join(d, "settings.json"))
+            lang = "de" if _is_german() else "en"
+
+            def on_status():
+                body = last["line"] + (f"\n{last['alert']}" if last["alert"] else "")
+                show_overlay(f"{host}: perf-watcher", body or "…")
+
+            def on_quit():
+                if stop:
+                    k32.SetEvent(stop)
+
+            extra = [a for a in (sys.argv[1:] if os.path.normcase(os.path.abspath(sys.argv[0])) == os.path.normcase(os.path.abspath(__file__)) else [])]
+            tray = tray_mod.Tray(tray_mod.MENU[lang], settings, on_quit, on_status, d,
+                                 tray_mod.autostart_command(os.path.abspath(__file__), extra), log.error)
+            tray.start()
+        except Exception as e:  # no tray (e.g. no Explorer): watch on without it
+            log.error(e)
+            tray = None
     time.sleep(1.0)  # rate counters need two readings
 
     last_status = 0.0
@@ -512,11 +548,17 @@ def run(args):
                 slow_round = args.once or now - last_status >= STATUS_EVERY_S
                 s = take_sample(pdh, with_drives=slow_round)
                 alerts = det.check(s)
+                notices = not args.no_overlay and (settings is None or settings.notices)
                 if alerts:  # alert first: it must work even when the disk is full
-                    handle_alerts(alerts, texts, host, log, overlay=not args.no_overlay)
+                    handle_alerts(alerts, texts, host, log, overlay=notices)
+                    last["alert"] = f"{stamp(now)[11:16]} " + texts[alerts[0][0]].format(**alerts[0][1])
+                    last["alert_t"] = now
                 if slow_round or alerts:
                     write_status(status_path, status_line(s))
                     last_status = now
+                if tray:
+                    last["line"] = tray_tip(s, texts)
+                    tray.update(now - last["alert_t"] < TRAY_RED_S, f"perf-watcher\n{last['line']}")
             except Exception as e:  # never die silently: log and go on
                 log.error(e)
             if args.once:
@@ -530,6 +572,8 @@ def run(args):
             if r != WAIT_TIMEOUT:  # WAIT_FAILED: avoid spinning
                 time.sleep(args.interval)
     finally:
+        if tray:
+            tray.close()
         pdh.close()
         if stop:
             k32.CloseHandle(stop)
@@ -555,6 +599,7 @@ def parse(argv=None):
     p.add_argument("--sustain", type=int, default=60, help="CPU/disk must stay high this many s (60)")
     p.add_argument("--cooldown", type=int, default=600, help="repeat the same alert after s (600)")
     p.add_argument("--no-overlay", action="store_true", help="log only, no on-screen overlay")
+    p.add_argument("--no-tray", action="store_true", help="no icon in the notification area")
     p.add_argument("--gpu", action="store_true", help="also log GPU load in status.txt")
     p.add_argument("--once", action="store_true", help="one check, then exit (no sustain)")
     p.add_argument("--stop", action="store_true", help="stop a running watcher and exit")

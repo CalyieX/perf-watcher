@@ -1,0 +1,385 @@
+"""Tray dot for perf-watcher: a small coloured dot in the notification area.
+
+Right-click (or left-click): Status | Options > (Show notices, Start with Windows, Open log folder) | Quit.
+Green = all fine, red = an alert in the last few minutes. Pure ctypes (Shell_NotifyIconW), runs in its own
+thread with its own message loop, so the watcher's main loop stays as it was. Costs no CPU while idle.
+
+Technique as in infi.systray (BSD-3, github.com/Infinidat/infi.systray): hidden window + Shell_NotifyIconW,
+popup menu via TrackPopupMenu, icon re-added on the 'TaskbarCreated' message after an Explorer restart.
+"""
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import sys
+import threading
+import winreg
+from ctypes import wintypes as wt
+
+u32 = ctypes.WinDLL("user32", use_last_error=True)
+g32 = ctypes.WinDLL("gdi32", use_last_error=True)
+s32 = ctypes.WinDLL("shell32", use_last_error=True)
+k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+LRESULT = ctypes.c_ssize_t
+WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
+
+WM_DESTROY, WM_CLOSE, WM_COMMAND, WM_USER = 0x0002, 0x0010, 0x0111, 0x0400
+WM_APP_TRAY = WM_USER + 20
+WM_APP_REFRESH = WM_USER + 21
+WM_LBUTTONUP, WM_RBUTTONUP, WM_CONTEXTMENU = 0x0202, 0x0205, 0x007B
+NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
+NIF_MESSAGE, NIF_ICON, NIF_TIP = 1, 2, 4
+MF_STRING, MF_SEPARATOR, MF_POPUP, MF_CHECKED = 0x0, 0x800, 0x10, 0x8
+TPM_RIGHTBUTTON, TPM_RETURNCMD, TPM_NONOTIFY = 0x2, 0x100, 0x80
+CMD_STATUS, CMD_NOTICES, CMD_AUTOSTART, CMD_FOLDER, CMD_QUIT = 1, 2, 3, 4, 5
+
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+class WNDCLASSW(ctypes.Structure):
+    _fields_ = [("style", wt.UINT), ("lpfnWndProc", WNDPROC), ("cbClsExtra", ctypes.c_int),
+                ("cbWndExtra", ctypes.c_int), ("hInstance", wt.HINSTANCE), ("hIcon", wt.HICON),
+                ("hCursor", wt.HANDLE), ("hbrBackground", wt.HBRUSH), ("lpszMenuName", wt.LPCWSTR),
+                ("lpszClassName", wt.LPCWSTR)]
+
+
+class NOTIFYICONDATAW(ctypes.Structure):
+    _fields_ = [("cbSize", wt.DWORD), ("hWnd", wt.HWND), ("uID", wt.UINT), ("uFlags", wt.UINT),
+                ("uCallbackMessage", wt.UINT), ("hIcon", wt.HICON), ("szTip", wt.WCHAR * 128),
+                ("dwState", wt.DWORD), ("dwStateMask", wt.DWORD), ("szInfo", wt.WCHAR * 256),
+                ("uVersion", wt.UINT), ("szInfoTitle", wt.WCHAR * 64), ("dwInfoFlags", wt.DWORD),
+                ("guidItem", ctypes.c_byte * 16), ("hBalloonIcon", wt.HICON)]
+
+
+class ICONINFO(ctypes.Structure):
+    _fields_ = [("fIcon", wt.BOOL), ("xHotspot", wt.DWORD), ("yHotspot", wt.DWORD),
+                ("hbmMask", wt.HBITMAP), ("hbmColor", wt.HBITMAP)]
+
+
+class BITMAPINFOHEADER(ctypes.Structure):
+    _fields_ = [("biSize", wt.DWORD), ("biWidth", wt.LONG), ("biHeight", wt.LONG), ("biPlanes", wt.WORD),
+                ("biBitCount", wt.WORD), ("biCompression", wt.DWORD), ("biSizeImage", wt.DWORD),
+                ("biXPelsPerMeter", wt.LONG), ("biYPelsPerMeter", wt.LONG), ("biClrUsed", wt.DWORD),
+                ("biClrImportant", wt.DWORD)]
+
+
+class POINT(ctypes.Structure):
+    _fields_ = [("x", wt.LONG), ("y", wt.LONG)]
+
+
+class MSG(ctypes.Structure):
+    _fields_ = [("hwnd", wt.HWND), ("message", wt.UINT), ("wParam", wt.WPARAM), ("lParam", wt.LPARAM),
+                ("time", wt.DWORD), ("pt", POINT)]
+
+
+u32.DefWindowProcW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+u32.DefWindowProcW.restype = LRESULT
+u32.RegisterClassW.argtypes = [ctypes.POINTER(WNDCLASSW)]
+u32.RegisterClassW.restype = wt.ATOM
+u32.CreateWindowExW.argtypes = [wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD, ctypes.c_int, ctypes.c_int,
+                                ctypes.c_int, ctypes.c_int, wt.HWND, wt.HMENU, wt.HINSTANCE, wt.LPVOID]
+u32.CreateWindowExW.restype = wt.HWND
+u32.DestroyWindow.argtypes = [wt.HWND]
+u32.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+u32.GetMessageW.argtypes = [ctypes.POINTER(MSG), wt.HWND, wt.UINT, wt.UINT]
+u32.GetMessageW.restype = wt.BOOL
+u32.TranslateMessage.argtypes = [ctypes.POINTER(MSG)]
+u32.DispatchMessageW.argtypes = [ctypes.POINTER(MSG)]
+u32.DispatchMessageW.restype = LRESULT
+u32.PostQuitMessage.argtypes = [ctypes.c_int]
+u32.RegisterWindowMessageW.argtypes = [wt.LPCWSTR]
+u32.RegisterWindowMessageW.restype = wt.UINT
+u32.CreatePopupMenu.restype = wt.HMENU
+u32.AppendMenuW.argtypes = [wt.HMENU, wt.UINT, ctypes.c_size_t, wt.LPCWSTR]
+u32.TrackPopupMenu.argtypes = [wt.HMENU, wt.UINT, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.HWND, wt.LPVOID]
+u32.TrackPopupMenu.restype = wt.BOOL
+u32.DestroyMenu.argtypes = [wt.HMENU]
+u32.GetCursorPos.argtypes = [ctypes.POINTER(POINT)]
+u32.SetForegroundWindow.argtypes = [wt.HWND]
+u32.CreateIconIndirect.argtypes = [ctypes.POINTER(ICONINFO)]
+u32.CreateIconIndirect.restype = wt.HICON
+u32.DestroyIcon.argtypes = [wt.HICON]
+g32.CreateDIBSection.argtypes = [wt.HDC, ctypes.POINTER(BITMAPINFOHEADER), wt.UINT,
+                                 ctypes.POINTER(ctypes.c_void_p), wt.HANDLE, wt.DWORD]
+g32.CreateDIBSection.restype = wt.HBITMAP
+g32.CreateBitmap.argtypes = [ctypes.c_int, ctypes.c_int, wt.UINT, wt.UINT, wt.LPVOID]
+g32.CreateBitmap.restype = wt.HBITMAP
+g32.DeleteObject.argtypes = [wt.HANDLE]
+s32.Shell_NotifyIconW.argtypes = [wt.DWORD, ctypes.POINTER(NOTIFYICONDATAW)]
+s32.Shell_NotifyIconW.restype = wt.BOOL
+s32.ShellExecuteW.argtypes = [wt.HWND, wt.LPCWSTR, wt.LPCWSTR, wt.LPCWSTR, wt.LPCWSTR, ctypes.c_int]
+s32.ShellExecuteW.restype = wt.HINSTANCE
+k32.GetModuleHandleW.argtypes = [wt.LPCWSTR]
+k32.GetModuleHandleW.restype = wt.HMODULE
+
+GREEN, RED = (46, 160, 67), (218, 54, 51)
+
+MENU = {
+    "en": {"status": "Status", "options": "Options", "notices": "Show notices",
+           "autostart": "Start with Windows", "folder": "Open log folder", "quit": "Quit"},
+    "de": {"status": "Status", "options": "Optionen", "notices": "Einblendungen anzeigen",
+           "autostart": "Mit Windows starten", "folder": "Log-Ordner öffnen", "quit": "Beenden"},
+}
+
+
+# ---------------------------------------------------------------- settings and autostart (testable without a window)
+
+class Settings:
+    """settings.json in the data folder: the one place for options changed from the tray."""
+
+    def __init__(self, path):
+        self.path = path
+        self.notices = True
+        try:
+            with open(path, encoding="utf-8") as f:
+                self.notices = bool(json.load(f).get("notices", True))
+        except (OSError, ValueError, AttributeError):
+            pass
+
+    def save(self):
+        try:
+            with open(self.path, "w", encoding="utf-8") as f:
+                json.dump({"notices": self.notices}, f)
+        except OSError:
+            pass
+
+
+def run_value_name():
+    return "perf-watcher" + os.environ.get("PERF_WATCHER_NAME", "")
+
+
+def autostart_command(script, extra_args):
+    """The same command install.ps1 writes: "pythonw" "script" "arg" ..."""
+    exe = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    if not os.path.exists(exe):
+        exe = sys.executable
+    return " ".join([f'"{exe}"', f'"{script}"'] + [f'"{a}"' for a in extra_args])
+
+
+def autostart_get():
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            winreg.QueryValueEx(k, run_value_name())
+            return True
+    except OSError:
+        return False
+
+
+def autostart_set(on, command):
+    """On: write the Run value (creating the key if a fresh profile has none). Off: remove it."""
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+        if on:
+            winreg.SetValueEx(k, run_value_name(), 0, winreg.REG_SZ, command)
+        else:
+            try:
+                winreg.DeleteValue(k, run_value_name())
+            except FileNotFoundError:
+                pass
+
+
+# ---------------------------------------------------------------- the dot
+
+PULSE = [(0.10, 0.55), (0.34, 0.55), (0.44, 0.30), (0.56, 0.78), (0.66, 0.48), (0.90, 0.48)]  # heartbeat line
+
+
+def _seg_dist(px, py, ax, ay, bx, by):
+    dx, dy = bx - ax, by - ay
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy or 1)))
+    return ((px - ax - t * dx) ** 2 + (py - ay - t * dy) ** 2) ** 0.5
+
+
+def icon_pixels(rgb, size):
+    """ARGB (premultiplied) pixels of the icon: a round badge in the state colour with a slight top light,
+    a thin dark rim and a white heartbeat line. 4x4 supersampling, so it is smooth at every size."""
+    out = []
+    n = 4
+    rim, line_w = 0.06, max(0.075, 1.3 / size)
+    for y in range(size):
+        for x in range(size):
+            acc = [0.0, 0.0, 0.0, 0.0]
+            for sy in range(n):
+                for sx in range(n):
+                    u, v = (x + (sx + 0.5) / n) / size, (y + (sy + 0.5) / n) / size
+                    d = ((u - 0.5) ** 2 + (v - 0.5) ** 2) ** 0.5
+                    if d > 0.48:
+                        continue
+                    light = 1.0 + 0.35 * max(0.0, 0.5 - v)          # lighter at the top
+                    r, g, b = (min(255.0, c * light) for c in rgb)
+                    if d > 0.48 - rim:                               # dark rim
+                        r, g, b = r * 0.55, g * 0.55, b * 0.55
+                    if min(_seg_dist(u, v, *PULSE[i], *PULSE[i + 1]) for i in range(len(PULSE) - 1)) < line_w / 2:
+                        r = g = b = 255.0                            # the pulse line
+                    acc[0] += 1
+                    acc[1] += r
+                    acc[2] += g
+                    acc[3] += b
+            cov = acc[0] / (n * n)
+            if cov == 0:
+                out.append(0)
+                continue
+            R, G, B = (int(c / acc[0]) for c in acc[1:])             # straight (not premultiplied) alpha, as icons expect
+            out.append((int(cov * 255) << 24) | (R << 16) | (G << 8) | B)
+    return out
+
+
+def make_dot_icon(rgb, size=None):
+    """The tray icon as a 32-bit icon with alpha, drawn for the system's small-icon size (sharp on high DPI)."""
+    if not size:  # SM_CXSMICON at the real screen scale (the tray thread is per-monitor DPI aware, see Tray._loop)
+        try:
+            size = u32.GetSystemMetricsForDpi(49, u32.GetDpiForSystem())
+        except (AttributeError, OSError):
+            size = u32.GetSystemMetrics(49)
+        size = max(16, min(64, size or 16))
+    bmi = BITMAPINFOHEADER(ctypes.sizeof(BITMAPINFOHEADER), size, -size, 1, 32, 0, 0, 0, 0, 0, 0)
+    bits = ctypes.c_void_p()
+    color = g32.CreateDIBSection(None, ctypes.byref(bmi), 0, ctypes.byref(bits), None, 0)
+    if not color or not bits.value:
+        return None
+    buf = (ctypes.c_uint32 * (size * size)).from_address(bits.value)
+    for i, p in enumerate(icon_pixels(rgb, size)):
+        buf[i] = p
+    zeros = ctypes.create_string_buffer(((size + 15) // 16) * 2 * size)  # (a defined, empty AND mask)
+    mask = g32.CreateBitmap(size, size, 1, 1, zeros)
+    info = ICONINFO(True, 0, 0, mask, color)
+    icon = u32.CreateIconIndirect(ctypes.byref(info))
+    g32.DeleteObject(mask)
+    g32.DeleteObject(color)
+    return icon
+
+
+class Tray:
+    """Runs in its own thread. on_quit / on_status are called from that thread."""
+
+    def __init__(self, texts, settings, on_quit, on_status, folder, autostart_cmd, log_error):
+        self.t = texts
+        self.settings = settings
+        self.on_quit = on_quit
+        self.on_status = on_status
+        self.folder = folder
+        self.autostart_cmd = autostart_cmd
+        self.log_error = log_error
+        self.hwnd = None
+        self.alert = False
+        self.tip = "perf-watcher"
+        self.icons = {}
+        self._proc = WNDPROC(self._wndproc)  # keep a reference: ctypes callbacks die with it
+        self._thread = threading.Thread(target=self._loop, name="perf-watcher-tray", daemon=True)
+        self._ready = threading.Event()
+        self.taskbar_created = u32.RegisterWindowMessageW("TaskbarCreated")
+
+    # called from the watcher thread
+    def start(self):
+        self._thread.start()
+        self._ready.wait(5)
+
+    def update(self, alert, tip):
+        self.alert, self.tip = bool(alert), (tip or "perf-watcher")[:127]
+        if self.hwnd:
+            u32.PostMessageW(self.hwnd, WM_APP_REFRESH, 0, 0)
+
+    def close(self):
+        if self.hwnd:
+            u32.PostMessageW(self.hwnd, WM_CLOSE, 0, 0)
+        self._thread.join(3)
+
+    # tray thread
+    def _nid(self, flags):
+        nid = NOTIFYICONDATAW()
+        nid.cbSize = ctypes.sizeof(NOTIFYICONDATAW)
+        nid.hWnd, nid.uID, nid.uFlags = self.hwnd, 1, flags
+        nid.uCallbackMessage = WM_APP_TRAY
+        nid.hIcon = self.icons["red" if self.alert else "green"]
+        nid.szTip = self.tip
+        return nid
+
+    def _add(self):
+        if not s32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(self._nid(NIF_MESSAGE | NIF_ICON | NIF_TIP))):
+            self.log_error(RuntimeError("tray icon could not be added"))
+
+    def _loop(self):
+        try:
+            try:  # only this thread: the real DPI, so the icon is drawn sharp at 125/150 % scaling
+                u32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))  # PER_MONITOR_AWARE_V2
+            except (AttributeError, OSError):
+                pass
+            hinst = k32.GetModuleHandleW(None)
+            cls = WNDCLASSW()
+            cls.lpfnWndProc = self._proc
+            cls.hInstance = hinst
+            cls.lpszClassName = "PerfWatcherTray" + os.environ.get("PERF_WATCHER_NAME", "")
+            u32.RegisterClassW(ctypes.byref(cls))
+            self.hwnd = u32.CreateWindowExW(0, cls.lpszClassName, "perf-watcher", 0, 0, 0, 0, 0,
+                                            None, None, hinst, None)
+            self.icons = {"green": make_dot_icon(GREEN), "red": make_dot_icon(RED)}
+            self._add()
+        except Exception as e:
+            self.log_error(e)
+            self._ready.set()
+            return
+        self._ready.set()
+        msg = MSG()
+        while u32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+            u32.TranslateMessage(ctypes.byref(msg))
+            u32.DispatchMessageW(ctypes.byref(msg))
+        for icon in self.icons.values():
+            if icon:
+                u32.DestroyIcon(icon)
+
+    def _menu(self):
+        t = self.t
+        sub = u32.CreatePopupMenu()
+        u32.AppendMenuW(sub, MF_STRING | (MF_CHECKED if self.settings.notices else 0), CMD_NOTICES, t["notices"])
+        u32.AppendMenuW(sub, MF_STRING | (MF_CHECKED if autostart_get() else 0), CMD_AUTOSTART, t["autostart"])
+        u32.AppendMenuW(sub, MF_STRING, CMD_FOLDER, t["folder"])
+        menu = u32.CreatePopupMenu()
+        u32.AppendMenuW(menu, MF_STRING, CMD_STATUS, t["status"])
+        u32.AppendMenuW(menu, MF_POPUP, sub, t["options"])
+        u32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
+        u32.AppendMenuW(menu, MF_STRING, CMD_QUIT, t["quit"])
+        pt = POINT()
+        u32.GetCursorPos(ctypes.byref(pt))
+        u32.SetForegroundWindow(self.hwnd)  # (required, or the menu does not close on a click outside)
+        cmd = u32.TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY, pt.x, pt.y, 0, self.hwnd, None)
+        u32.PostMessageW(self.hwnd, 0, 0, 0)
+        u32.DestroyMenu(menu)  # (destroys the submenu too)
+        self._command(cmd)
+
+    def _command(self, cmd):
+        try:
+            if cmd == CMD_STATUS:
+                self.on_status()
+            elif cmd == CMD_NOTICES:
+                self.settings.notices = not self.settings.notices
+                self.settings.save()
+            elif cmd == CMD_AUTOSTART:
+                autostart_set(not autostart_get(), self.autostart_cmd)
+            elif cmd == CMD_FOLDER:
+                s32.ShellExecuteW(None, "open", self.folder, None, None, 1)
+            elif cmd == CMD_QUIT:
+                self.on_quit()
+        except Exception as e:
+            self.log_error(e)
+
+    def _wndproc(self, hwnd, msg, wp, lp):
+        try:
+            if msg == WM_APP_TRAY and (lp & 0xFFFF) in (WM_RBUTTONUP, WM_LBUTTONUP, WM_CONTEXTMENU):
+                self._menu()
+                return 0
+            if msg == WM_APP_REFRESH:
+                s32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(self._nid(NIF_ICON | NIF_TIP)))
+                return 0
+            if msg == self.taskbar_created:  # Explorer restarted: the icon is gone, add it again
+                self._add()
+                return 0
+            if msg == WM_CLOSE:
+                s32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(self._nid(0)))
+                u32.DestroyWindow(hwnd)
+                return 0
+            if msg == WM_DESTROY:
+                u32.PostQuitMessage(0)
+                return 0
+        except Exception as e:
+            self.log_error(e)
+        return u32.DefWindowProcW(hwnd, msg, wp, lp)

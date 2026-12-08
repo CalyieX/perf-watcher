@@ -57,5 +57,17 @@ $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 # a fresh user profile may not have the Run key yet (never New-Item -Force: that would wipe an existing key)
 if (-not (Test-Path $runKey)) { New-Item -Path $runKey | Out-Null }
 Set-ItemProperty $runKey -Name 'perf-watcher' -Value $command
+# Windows 11 puts a new tray icon into the overflow (^); show ours on the taskbar (best effort, the user can change it)
+$nis = 'HKCU:\Control Panel\NotifyIconSettings'
+if (Test-Path $nis) {
+    Get-ChildItem $nis -ErrorAction SilentlyContinue | ForEach-Object {
+        $p = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue
+        if ($p.InitialTooltip -like 'perf-watcher*' -and $p.ExecutablePath -like '*pythonw.exe' -and $null -eq $p.IsPromoted) {
+            Set-ItemProperty $_.PSPath -Name IsPromoted -Value 1 -Type DWord -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 "perf-watcher installed and running. It starts with Windows from: $PSScriptRoot"
+"Tray: right-click the green dot for status, options and quit."
 "Data: $(& $python "$script" --where)"
