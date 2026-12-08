@@ -171,8 +171,12 @@ def shortcut_path():
 
 
 def autostart_command(script, extra_args):
-    """(exe, arguments) for the shortcut, the same install.ps1 creates: pythonw "script" "arg" ..."""
-    exe = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    """(exe, arguments) for the shortcut, the same the setup / install.ps1 create: the windowless exe that runs now
+    (the setup's perf-watcher.exe, or pythonw.exe) "script" "arg" ..."""
+    exe = sys.executable
+    name = os.path.basename(exe).lower()
+    if name.startswith("python") and not name.startswith("pythonw"):  # a console Python: the shortcut starts it without one
+        exe = os.path.join(os.path.dirname(exe), "pythonw.exe")
     if not os.path.exists(exe):
         exe = sys.executable
     return exe, " ".join([f'"{script}"'] + [f'"{a}"' for a in extra_args])

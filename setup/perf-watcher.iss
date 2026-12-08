@@ -60,15 +60,16 @@ Source: "..\build\perf-watcher.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-; The program runs on the bundled windowless Python, script next to it (python314._pth puts that folder on sys.path, so
+; The program runs on the bundled windowless Python as perf-watcher.exe (pythonw.exe with its own name, version strings
+; and icon, made by build.ps1: Task Manager and Settings > Apps > Startup show a startup entry by those), script next to it (python314._pth puts that folder on sys.path, so
 ; "import tray" works). The Startup shortcut has the name and form tray.shortcut_path()/autostart_command() use, so the tray's
 ; "Start with Windows" switch sees it and makes the same one again.
-Name: "{userprograms}\perf-watcher"; Filename: "{app}\pythonw.exe"; Parameters: """{app}\perf_watcher.py"""; WorkingDir: "{app}"; IconFilename: "{app}\perf-watcher.ico"; Comment: "perf-watcher"
-Name: "{userstartup}\perf-watcher"; Filename: "{app}\pythonw.exe"; Parameters: """{app}\perf_watcher.py"""; WorkingDir: "{app}"; IconFilename: "{app}\perf-watcher.ico"; Comment: "perf-watcher"; Tasks: autostart
+Name: "{userprograms}\perf-watcher"; Filename: "{app}\perf-watcher.exe"; Parameters: """{app}\perf_watcher.py"""; WorkingDir: "{app}"; IconFilename: "{app}\perf-watcher.ico"; Comment: "perf-watcher"
+Name: "{userstartup}\perf-watcher"; Filename: "{app}\perf-watcher.exe"; Parameters: """{app}\perf_watcher.py"""; WorkingDir: "{app}"; IconFilename: "{app}\perf-watcher.ico"; Comment: "perf-watcher"; Tasks: autostart
 
 [Run]
 ; started hidden right away (it has no window; the tray icon appears)
-Filename: "{app}\pythonw.exe"; Parameters: """{app}\perf_watcher.py"""; WorkingDir: "{app}"; Flags: nowait
+Filename: "{app}\perf-watcher.exe"; Parameters: """{app}\perf_watcher.py"""; WorkingDir: "{app}"; Flags: nowait
 
 [UninstallDelete]
 ; the tray switch may have made the Startup shortcut itself; and Python's compiled files
@@ -114,6 +115,25 @@ begin
   if Result then CloseHandle(H);
 end;
 
+// wait up to 8 s until nobody runs this exe any more (a running exe cannot be opened for writing)
+procedure WaitUntilFree(Exe: String);
+var
+  F, I: Integer;
+begin
+  if not FileExists(Exe) then Exit;
+  for I := 1 to 40 do
+  begin
+    F := CreateFileW(Exe, GENERIC_WRITE, 0, 0, OPEN_EXISTING, 0, 0);
+    if F <> -1 then
+    begin
+      CloseFileHandle(F);
+      Exit;
+    end;
+    Sleep(200);
+  end;
+  Log(Exe + ' is still in use');
+end;
+
 // Stop a running watcher (this setup's or one started by install.ps1) the way perf_watcher.py --stop does: set its stop
 // event, close the handle at once (an open handle would keep the event set for the next start), wait until it is gone.
 // Then wait until our pythonw.exe is free: an on-screen notice (overlay.py, up to 6 s) runs on it as its own process.
@@ -121,8 +141,7 @@ end;
 function StopRunning: Boolean;
 var
   H: THandle;
-  F, I: Integer;
-  Exe: String;
+  I: Integer;
 begin
   H := OpenEventW(EVENT_MODIFY_STATE, False, 'Local\perf-watcher-stop');
   if H <> 0 then
@@ -141,25 +160,15 @@ begin
     Log('perf-watcher is still running after the stop signal');
     Exit;
   end;
-  Exe := ExpandConstant('{app}\pythonw.exe');
-  if FileExists(Exe) then
-    for I := 1 to 40 do
-    begin
-      F := CreateFileW(Exe, GENERIC_WRITE, 0, 0, OPEN_EXISTING, 0, 0);
-      if F <> -1 then
-      begin
-        CloseFileHandle(F);
-        Break;
-      end;
-      Sleep(200);
-    end;
+  WaitUntilFree(ExpandConstant('{app}\perf-watcher.exe'));  // the watcher itself, still exiting
+  WaitUntilFree(ExpandConstant('{app}\pythonw.exe'));       // a notice
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  // its files (pythonw.exe, the scripts) are replaced; a copy that keeps running would keep the old version alive
+  // its files (perf-watcher.exe, pythonw.exe, the scripts) are replaced; a copy that keeps running would keep the old version alive
   if StopRunning then Result := ''
-  else Result := 'perf-watcher is still running and did not stop. End pythonw.exe (perf-watcher) in Task Manager and run the setup again.';
+  else Result := 'perf-watcher is still running and did not stop. End perf-watcher in Task Manager and run the setup again.';
 end;
 
 var
@@ -198,7 +207,7 @@ function InitializeUninstall: Boolean;
 begin
   Result := StopRunning;
   if not Result then
-    SuppressibleMsgBox('perf-watcher is still running and did not stop. End pythonw.exe (perf-watcher) in Task Manager and try again.',
+    SuppressibleMsgBox('perf-watcher is still running and did not stop. End perf-watcher in Task Manager and try again.',
       mbError, MB_OK, IDOK);
 end;
 

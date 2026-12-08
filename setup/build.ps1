@@ -32,14 +32,37 @@ if (-not (Test-Path (Join-Path $py 'pythonw.exe'))) { throw 'pythonw.exe missing
 & (Join-Path $py 'python.exe') (Join-Path $PSScriptRoot 'make_icon.py') (Join-Path $build 'perf-watcher.ico')
 if ($LASTEXITCODE -ne 0) { throw 'make_icon.py failed' }
 
+# perf-watcher.exe: a copy of pythonw.exe with its own name, version strings and icon. Task Manager and Settings > Apps >
+# Startup name a startup entry after the program's version strings, so a shortcut to pythonw.exe shows as "pythonw" /
+# "Python"; this one shows as "perf-watcher" (and so does its process). Strings and icon are set with rcedit (Electron's
+# resource editor, MIT, pinned by SHA256); the python.org signature it would break is taken out first.
+$rceditSha256 = '3e7801db1a5edbec91b49a24a094aad776cb4515488ea5a4ca2289c400eade2a'
+$rcedit = Join-Path $build 'rcedit\rcedit-x64.exe'
+if (-not (Test-Path $rcedit)) {
+    New-Item -ItemType Directory -Force (Split-Path $rcedit) | Out-Null
+    Invoke-WebRequest 'https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe' -OutFile $rcedit -UseBasicParsing
+}
+$hash = (Get-FileHash $rcedit -Algorithm SHA256).Hash.ToLower()
+if ($hash -ne $rceditSha256) { throw "rcedit-x64.exe has SHA256 $hash, expected $rceditSha256" }
+$exe = Join-Path $py 'perf-watcher.exe'
+Copy-Item (Join-Path $py 'pythonw.exe') $exe
+& (Join-Path $py 'python.exe') (Join-Path $PSScriptRoot 'strip_signature.py') $exe
+if ($LASTEXITCODE -ne 0) { throw 'strip_signature.py failed' }
+& $rcedit $exe --set-icon (Join-Path $build 'perf-watcher.ico') --set-file-version $version --set-product-version $version `
+    --set-version-string FileDescription 'perf-watcher' --set-version-string ProductName 'perf-watcher' `
+    --set-version-string CompanyName 'CalyieX' --set-version-string InternalName 'perf-watcher' `
+    --set-version-string OriginalFilename 'perf-watcher.exe' --set-version-string LegalCopyright 'MIT License, CalyieX; Python: PSF License'
+if ($LASTEXITCODE -ne 0) { throw 'rcedit failed' }
+if ((Get-Item $exe).VersionInfo.FileDescription -ne 'perf-watcher') { throw 'perf-watcher.exe has no FileDescription' }
+
 $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
     Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw 'Inno Setup 6 (ISCC.exe) not found' }
 & $iscc /Q "/DAppVersion=$version" (Join-Path $PSScriptRoot 'perf-watcher.iss')
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
 
-$exe = Join-Path $dist "perf-watcher-setup-$version.exe"
-$sha = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
-"$sha  perf-watcher-setup-$version.exe" | Set-Content -Encoding ascii "$exe.sha256"
-"$exe"
+$out = Join-Path $dist "perf-watcher-setup-$version.exe"
+$sha = (Get-FileHash $out -Algorithm SHA256).Hash.ToLower()
+"$sha  perf-watcher-setup-$version.exe" | Set-Content -Encoding ascii "$out.sha256"
+"$out"
 "SHA256 $sha"

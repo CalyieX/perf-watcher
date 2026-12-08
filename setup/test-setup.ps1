@@ -13,7 +13,7 @@ $step = 0
 
 function Test-Running { try { [System.Threading.Mutex]::OpenExisting('Local\perf-watcher-running').Dispose(); $true } catch { $false } }
 function Wait-Running { for ($i = 0; $i -lt 50 -and -not (Test-Running); $i++) { Start-Sleep -Milliseconds 200 }; Start-Sleep -Seconds 3 }
-function Get-Watchers { @(Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe'" | Where-Object { $_.CommandLine -like '*perf_watcher.py*' }) }
+function Get-Watchers { @(Get-CimInstance Win32_Process -Filter "Name='perf-watcher.exe' OR Name='pythonw.exe' OR Name='python.exe'" | Where-Object { $_.CommandLine -like '*perf_watcher.py*' }) }
 function Check($ok, $what) { if (-not $ok) { throw "step ${script:step}: $what" } }
 
 function Install([string[]] $extra = @()) {
@@ -25,7 +25,7 @@ function Install([string[]] $extra = @()) {
     $w = @(Get-Watchers)   # @(): a single result would be unrolled (a CimInstance has no Count)
     Check (Test-Running) 'not running after the setup'
     Check ($w.Count -eq 1) "$($w.Count) watcher processes: $($w.ExecutablePath -join ', ')"
-    Check ($w[0].ExecutablePath -eq (Join-Path $app 'pythonw.exe')) "not on the bundled Python: $($w[0].ExecutablePath)"
+    Check ($w[0].ExecutablePath -eq (Join-Path $app 'perf-watcher.exe')) "not on the bundled Python: $($w[0].ExecutablePath)"
     Check (Test-Path $menu) 'Start menu shortcut missing'
     Check (-not (Get-ItemProperty $run -Name 'perf-watcher' -ErrorAction SilentlyContinue)) 'old Run value left behind'
 }
@@ -63,7 +63,7 @@ Uninstall
 # 3. fresh install with the defaults
 Install
 Check (Test-Path $lnk) 'Startup shortcut missing'
-Check ($shell.CreateShortcut($lnk).TargetPath -eq (Join-Path $app 'pythonw.exe')) 'Startup shortcut points elsewhere'
+Check ($shell.CreateShortcut($lnk).TargetPath -eq (Join-Path $app 'perf-watcher.exe')) 'Startup shortcut points elsewhere'
 & (Join-Path $app 'python.exe') (Join-Path $app 'perf_watcher.py') --version
 $env:PW_APP = $app
 & (Join-Path $app 'python.exe') -c "import os, sys; sys.path.insert(0, os.environ['PW_APP']); import tray; sys.exit(0 if tray.autostart_get() else 1)"

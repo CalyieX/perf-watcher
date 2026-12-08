@@ -77,6 +77,20 @@ class AutostartTest(unittest.TestCase):
         tray.autostart_set(True, (exe, args))
         self.assertEqual(tray.read_shortcut(tray.shortcut_path()), (exe, args))
 
+    def test_shortcut_starts_the_windowless_exe_that_runs_now(self):
+        # the setup runs as perf-watcher.exe (its own name in Task Manager and Settings): the tray keeps that exe
+        old = sys.executable
+        d = tempfile.mkdtemp()
+        for n in ("perf-watcher.exe", "pythonw.exe", "python.exe"):
+            open(os.path.join(d, n), "wb").close()
+        try:
+            for running, expected in (("perf-watcher.exe", "perf-watcher.exe"), ("pythonw.exe", "pythonw.exe"),
+                                      ("python.exe", "pythonw.exe")):
+                sys.executable = os.path.join(d, running)
+                self.assertEqual(tray.autostart_command("s.py", [])[0], os.path.join(d, expected), running)
+        finally:
+            sys.executable = old
+
     def test_any_folder_name_works(self):
         # Spock 08.12.2026: the PowerShell way failed outside the ANSI code page and on U+2019 (parsed as a quote)
         old = os.environ["PERF_WATCHER_STARTUP_DIR"]

@@ -52,7 +52,7 @@ $result.Settings = @($st | Where-Object { $_ -match 'perf-watcher|^Python' } | S
 Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force
 
 # tray icon entry: our exe, no IsPromoted (Windows keeps it in the overflow)
-$app = Join-Path $env:LOCALAPPDATA 'Programs\perf-watcher\pythonw.exe'
+$app = Join-Path $env:LOCALAPPDATA 'Programs\perf-watcher\perf-watcher.exe'
 $result.TrayEntry = @(Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } |
     Where-Object { $_.ExecutablePath -eq $app } | ForEach-Object { "ExecutablePath=$($_.ExecutablePath) InitialTooltip=$($_.InitialTooltip) IsPromoted=$($_.IsPromoted)" })
 $result.StartupCommand = @(Get-CimInstance Win32_StartupCommand | Where-Object Command -like '*perf_watcher*' | ForEach-Object { "$($_.Caption) | $($_.Location) | $($_.Command)" })
