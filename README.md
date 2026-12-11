@@ -6,6 +6,8 @@ Nach der Installation im Startmenü **PC jetzt diagnostizieren** öffnen. Nach e
 
 Die dauerhafte Überwachung ist optional: **perf-watcher optional starten** im Startmenü öffnet den Wächter mit seinem Infobereich-Menü. Dort lässt er sich beenden und der Windows-Autostart ein- oder ausschalten. Bei neuer Installation ist Autostart standardmäßig aus; bei Aktualisierungen bleibt die bestehende Autostart-Einstellung erhalten.
 
+Während Windows Einblendungen wegen Vollbild oder Präsentation unterdrückt, werden Warnungen protokolliert und nach Ende der Unterdrückung als Zusammenfassung angezeigt. Beim Ausschalten der Hinweise wird die Warteschlange verworfen. Sie bleibt nur erhalten, solange der Wächter läuft; das Protokoll bleibt auch nach dem Beenden bestehen.
+
 **Know why your PC is stuttering, without alt-tabbing out of your game.**
 The optional perf-watcher monitors resources in the background and displays a short click-through notice at sustained thresholds. RAM and CPU alerts list the largest consumers; disk alerts do not attribute a cause. Notices never take focus.
 

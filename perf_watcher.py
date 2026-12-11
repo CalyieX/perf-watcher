@@ -22,7 +22,7 @@ import sys
 import time
 from ctypes import wintypes as wt
 
-__version__ = "1.1.5"  # the setup (setup/build.ps1) and the release tag take it from here
+__version__ = "1.1.6"  # the setup (setup/build.ps1) and the release tag take it from here
 GB = 1024 ** 3
 HERE = os.path.dirname(os.path.abspath(__file__))
 # PERF_WATCHER_NAME lets tests run a private copy next to an installed one
@@ -492,6 +492,43 @@ def handle_alerts(alerts, texts, host, log, overlay=True):
             log.error(e)
 
 
+class DeferredAlerts:
+    """Keep a bounded, timestamped summary while Windows suppresses notices."""
+    def __init__(self):
+        self.items = []
+        self.extra = 0
+        self.current = []
+
+    def update(self, alerts, enabled, suppressed, texts, now):
+        if not enabled:
+            self.clear()
+            return None
+        if enabled and suppressed:
+            for kind, values in alerts:
+                message = f"{stamp(now)}: {texts[kind].format(**values)}"
+                if len(self.items) < 3:
+                    self.items.append(message)
+                else:
+                    self.extra += 1
+        if not enabled or suppressed or not self.items:
+            return None
+        de = texts is TEXTS['de']
+        header = 'Während der Unterdrückung protokolliert:' if de else 'Recorded while notifications were suppressed:'
+        for kind, values in alerts:
+            if len(self.current) < 3:
+                self.current.append(f"{stamp(now)}: {texts[kind].format(**values)}")
+            else:
+                self.extra += 1
+        more = (f'\n{self.extra} weitere im Protokoll.' if de else f'\n{self.extra} more in the log.') if self.extra else ''
+        current = (('Aktuell:' if de else 'Current:') + '\n' + '\n'.join(self.current) + '\n') if self.current else ''
+        return current + header + '\n' + '\n'.join(self.items) + more
+
+    def clear(self):
+        self.items.clear()
+        self.current.clear()
+        self.extra = 0
+
+
 def signal_stop() -> bool:
     """Ask a running watcher to exit now. True if one was running."""
     h = k32.OpenEventW(EVENT_MODIFY_STATE, False, STOP_EVENT)
@@ -564,6 +601,7 @@ def run(args):
     time.sleep(1.0)  # rate counters need two readings
 
     last_status = 0.0
+    deferred = DeferredAlerts()
     try:
         while True:
             try:
@@ -571,11 +609,20 @@ def run(args):
                 slow_round = args.once or now - last_status >= STATUS_EVERY_S
                 s = take_sample(pdh, with_drives=slow_round)
                 alerts = det.check(s)
-                notices = not args.no_overlay and (settings is None or settings.notices) and not presentation_active()
+                enabled = not args.no_overlay and (settings is None or settings.notices)
+                suppressed = presentation_active() if enabled else False
+                notices = enabled and not suppressed
+                summary = deferred.update(alerts, enabled, suppressed, texts, now)
                 if alerts:  # alert first: it must work even when the disk is full
-                    handle_alerts(alerts, texts, host, log, overlay=notices)
+                    handle_alerts(alerts, texts, host, log, overlay=notices and not summary)
                     last["alert"] = f"{stamp(now)[11:16]} " + texts[alerts[0][0]].format(**alerts[0][1])
                     last["alert_t"] = now
+                if summary:
+                    try:
+                        show_overlay(f"{host}: perf-watcher", summary, 15.0)
+                        deferred.clear()
+                    except Exception as e:
+                        log.error(e)
                 if slow_round or alerts:
                     write_status(status_path, status_line(s))
                     last_status = now
