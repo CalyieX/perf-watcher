@@ -72,13 +72,16 @@ class DetectorTest(unittest.TestCase):
         self.assertEqual(self.d.check(sample(0)), [])
 
     def test_ram_default_is_ten_percent_of_installed(self):
-        self.assertEqual(kinds(self.d.check(sample(0, ram_free_gb=1.5))), ["ram"])
+        self.assertEqual(self.d.check(sample(0, ram_free_gb=1.5)), [])
+        for t in range(10, 60, 10): self.d.check(sample(t, ram_free_gb=1.5))
+        self.assertEqual(kinds(self.d.check(sample(60, ram_free_gb=1.5))), ["ram"])
         self.assertEqual(pw.Detector(pw.Limits()).check(sample(0, ram_free_gb=1.7)), [])
 
     def test_ram_minimum_one_gb_on_small_machines(self):
         d = pw.Detector(pw.Limits())
         self.assertEqual(d.check(sample(0, ram_total_gb=4.0, ram_free_gb=1.2)), [])
-        self.assertEqual(kinds(d.check(sample(1, ram_total_gb=4.0, ram_free_gb=0.9))), ["ram"])
+        for t in range(1, 61, 10): self.assertEqual(d.check(sample(t, ram_total_gb=4.0, ram_free_gb=0.9)), [])
+        self.assertEqual(kinds(d.check(sample(61, ram_total_gb=4.0, ram_free_gb=0.9))), ["ram"])
 
     def test_cpu_needs_to_stay_high(self):
         for t in range(0, 60, 10):
@@ -101,9 +104,9 @@ class DetectorTest(unittest.TestCase):
 
     def test_cooldown_per_alert(self):
         d = pw.Detector(pw.Limits())
-        for t in range(0, 610, 10):
+        for t in range(0, 670, 10):
             got = kinds(d.check(sample(t, ram_free_gb=0.5)))
-            self.assertEqual(got, ["ram"] if t in (0, 600) else [], t)
+            self.assertEqual(got, ["ram"] if t in (60, 660) else [], t)
 
     def test_drive_alert_only_when_it_becomes_low(self):
         # Spock 3: a nearly full drive must not alert every 10 minutes forever

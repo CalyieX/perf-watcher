@@ -339,9 +339,9 @@ class Detector:
             self.high_since.clear()  # PC was asleep: do not report 'CPU high for 8 hours'
         self.last_t = s.t
         ram_lim = lim.ram_free_gb if lim.ram_free_gb is not None else max(1.0, 0.10 * s.ram_total_gb)
-        if s.ram_free_gb < ram_lim and self._fire("ram", s.t):
+        if self._sustained("ram", s.ram_free_gb < ram_lim, s.t) is not None and self._fire("ram", s.t):
             out.append(("ram", {"free": s.ram_free_gb}))
-        if s.commit_pct >= lim.commit_pct and self._fire("commit", s.t):
+        if self._sustained("commit", s.commit_pct >= lim.commit_pct, s.t) is not None and self._fire("commit", s.t):
             out.append(("commit", {"pct": s.commit_pct}))
         if s.cpu_pct is not None:
             secs = self._sustained("cpu", s.cpu_pct >= lim.cpu_pct, s.t)
@@ -356,11 +356,11 @@ class Detector:
                 low = free < lim.drive_free_gb or (total > 0 and 100.0 * free / total < lim.drive_free_pct)
                 # report when a drive becomes low; the cooldown stops a drive that
                 # hovers around the limit from alerting every minute
-                if low and drive not in self.drive_low and self._fire("disk_free:" + drive, s.t):
-                    out.append(("disk_free", {"drive": drive, "free": free}))
-                if low:
-                    self.drive_low.add(drive)
-                else:
+                if low and drive not in self.drive_low:
+                    if self._fire("disk_free:" + drive, s.t):
+                        out.append(("disk_free", {"drive": drive, "free": free}))
+                        self.drive_low.add(drive)
+                elif not low:
                     self.drive_low.discard(drive)
         return out
 
@@ -436,7 +436,7 @@ def take_sample(pdh: Pdh, with_drives: bool) -> Sample:
                   drives_free() if with_drives else None)
 
 
-TOP_FOR_ALERT = {"cpu": "cpu", "disk_busy": "io", "ram": "ram", "commit": "commit"}
+TOP_FOR_ALERT = {"cpu": "cpu", "ram": "ram", "commit": "commit"}
 
 
 def describe_top(kind: str, texts: dict) -> str:
@@ -449,6 +449,15 @@ def describe_top(kind: str, texts: dict) -> str:
         return f"{texts['top']}: ? ({e!r})"
     unit = TOP_COUNTERS[what][2]
     return f"{texts['top']}: " + ", ".join(f"{n} {v:.0f} {unit}" for n, v in rows)
+
+
+def presentation_active():
+    """Windows notification state: avoid automatic notices during fullscreen/presentations."""
+    state = wt.DWORD()
+    try:
+        return ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state)) == 0 and state.value in (2, 3, 4, 6, 7)
+    except (AttributeError, OSError):
+        return False
 
 
 def show_overlay(title: str, body: str, seconds: float = 6.0):
@@ -558,7 +567,7 @@ def run(args):
                 slow_round = args.once or now - last_status >= STATUS_EVERY_S
                 s = take_sample(pdh, with_drives=slow_round)
                 alerts = det.check(s)
-                notices = not args.no_overlay and (settings is None or settings.notices)
+                notices = not args.no_overlay and (settings is None or settings.notices) and not presentation_active()
                 if alerts:  # alert first: it must work even when the disk is full
                     handle_alerts(alerts, texts, host, log, overlay=notices)
                     last["alert"] = f"{stamp(now)[11:16]} " + texts[alerts[0][0]].format(**alerts[0][1])
