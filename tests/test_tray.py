@@ -7,6 +7,7 @@ import time
 import unittest
 import uuid
 import winreg
+from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -46,6 +47,31 @@ class SettingsTest(unittest.TestCase):
 
 
 class AutostartTest(unittest.TestCase):
+    def test_windows_disabled_shortcut_reports_off(self):
+        with patch.object(tray.os.path, 'exists', return_value=True), \
+             patch.object(tray, '_startup_approved', return_value=False):
+            self.assertFalse(tray.autostart_get())
+
+    def test_enabling_clears_windows_disabled_state(self):
+        exe, args = tray.autostart_command(os.path.join(ROOT, 'perf_watcher.py'), [])
+        with patch.object(tray, '_enable_startup_approval') as enable:
+            tray.autostart_set(True, (exe, args))
+            enable.assert_called_once()
+
+    def test_windows_disabled_state_round_trip(self):
+        path = tray._APPROVED_KEY + r'\StartupFolder'
+        name = os.path.basename(tray.shortcut_path())
+        exe, args = tray.autostart_command(os.path.join(ROOT, 'perf_watcher.py'), [])
+        try:
+            tray.autostart_set(True, (exe, args))
+            with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE) as k:
+                winreg.SetValueEx(k, name, 0, winreg.REG_BINARY, bytes([3]) + bytes(11))
+            self.assertFalse(tray.autostart_get())
+            tray.autostart_set(True, (exe, args))
+            self.assertTrue(tray.autostart_get())
+        finally:
+            tray._enable_startup_approval()
+
     def tearDown(self):
         if "-test-" in tray.run_value_name():  # (never remove the real "perf-watcher" value)
             tray.autostart_set(False, "")

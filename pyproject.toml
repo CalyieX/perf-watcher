@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "perf-watcher"
+version = "1.1.7"
+description = "On-demand Windows performance diagnosis and optional monitoring"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+classifiers = ["Operating System :: Microsoft :: Windows", "Programming Language :: Python :: 3"]
+
+[project.urls]
+Source = "https://github.com/CalyieX/perf-watcher-pypi"
+
+[project.scripts]
+perf-watcher = "perf_watcher:main"
+
+[project.gui-scripts]
+perf-diagnose = "diagnose:main"
+perf-watcher-background = "perf_watcher:main"
+
+[tool.setuptools]
+py-modules = ["perf_watcher", "diagnose", "tray", "overlay"]

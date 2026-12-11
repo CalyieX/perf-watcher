@@ -191,13 +191,36 @@ def _remove_run_value():
         pass
 
 
+_APPROVED_KEY = r'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved'
+
+
+def _startup_approved(kind, name):
+    """Windows marks disabled startup entries with an odd first byte."""
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _APPROVED_KEY + '\\' + kind) as k:
+            data, kind_value = winreg.QueryValueEx(k, name)
+            return not (kind_value == winreg.REG_BINARY and data and data[0] & 1)
+    except FileNotFoundError:
+        return True
+
+
+def _enable_startup_approval():
+    """When the user explicitly enables our shortcut, clear its disabled marker."""
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _APPROVED_KEY + r'\StartupFolder', 0,
+                            winreg.KEY_SET_VALUE) as k:
+            winreg.DeleteValue(k, os.path.basename(shortcut_path()))
+    except FileNotFoundError:
+        pass
+
+
 def autostart_get():
     if os.path.exists(shortcut_path()):
-        return True
+        return _startup_approved('StartupFolder', os.path.basename(shortcut_path()))
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
             winreg.QueryValueEx(k, run_value_name())
-            return True
+            return _startup_approved('Run', run_value_name())
     except OSError:
         return False
 
@@ -309,6 +332,7 @@ def autostart_set(on, command):
         sl.save(path, exe, args, os.path.dirname(exe), icon if os.path.exists(icon) else None)
     if not os.path.exists(path):
         raise OSError(f"shortcut not created: {path}")
+    _enable_startup_approval()
 
 
 # ---------------------------------------------------------------- the dot

@@ -27,7 +27,7 @@ function Install([string[]] $extra = @()) {
     Check (-not (Get-ItemProperty $run -Name 'perf-watcher' -ErrorAction SilentlyContinue)) 'old Run value left behind'
 }
 
-function Show-Notice { Start-Process (Join-Path $app 'pythonw.exe') -ArgumentList "`"$app\overlay.py`"", '"test"', '"holds pythonw.exe"', '6' }
+function Show-Notice { Start-Process (Join-Path $app 'pythonw.exe') -ArgumentList "`"$app\overlay.py`"", '"test"', '"holds pythonw.exe"', '15' }
 
 function Uninstall {
     $script:step++

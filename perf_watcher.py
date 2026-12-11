@@ -22,7 +22,7 @@ import sys
 import time
 from ctypes import wintypes as wt
 
-__version__ = "1.1.6"  # the setup (setup/build.ps1) and the release tag take it from here
+__version__ = "1.1.7"  # the setup (setup/build.ps1) and the release tag take it from here
 GB = 1024 ** 3
 HERE = os.path.dirname(os.path.abspath(__file__))
 # PERF_WATCHER_NAME lets tests run a private copy next to an installed one
@@ -591,7 +591,7 @@ def run(args):
                 if stop:
                     k32.SetEvent(stop)
 
-            extra = [a for a in (sys.argv[1:] if os.path.normcase(os.path.abspath(sys.argv[0])) == os.path.normcase(os.path.abspath(__file__)) else [])]
+            extra = getattr(args, 'startup_args', [])
             tray = tray_mod.Tray(tray_mod.MENU[lang], settings, on_quit, on_status, d,
                                  tray_mod.autostart_command(os.path.abspath(__file__), extra), log.error)
             tray.start()
@@ -679,7 +679,9 @@ def parse(argv=None):
 
 
 def main(argv=None):
-    args = parse(argv)
+    startup_args = list(sys.argv[1:] if argv is None else argv)
+    args = parse(startup_args)
+    args.startup_args = startup_args
     if args.stop:
         print("stopped" if signal_stop() else "not running")
         return 0

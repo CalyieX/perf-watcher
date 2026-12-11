@@ -1,4 +1,11 @@
 import perf_watcher as p
+from unittest.mock import patch
+
+
+def test_entrypoint_preserves_command_line_options():
+    with patch.object(p, 'run', return_value=0) as run:
+        assert p.main(['--cpu', '95', '--gpu']) == 0
+        assert run.call_args.args[0].startup_args == ['--cpu', '95', '--gpu']
 
 
 def test_suppressed_alert_is_delivered_once_after_fullscreen():

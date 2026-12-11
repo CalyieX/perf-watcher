@@ -192,13 +192,14 @@ begin
   end;
 end;
 
-// wait up to 8 s until nobody runs this exe any more (a running exe cannot be opened for writing)
-procedure WaitUntilFree(Exe: String);
+// Wait beyond the 15 s deferred-summary lifetime. Abort the upgrade if still locked.
+function WaitUntilFree(Exe: String): Boolean;
 var
   F, I: Integer;
 begin
+  Result := True;
   if not FileExists(Exe) then Exit;
-  for I := 1 to 40 do
+  for I := 1 to 100 do
   begin
     F := CreateFileW(Exe, GENERIC_WRITE, 0, 0, OPEN_EXISTING, 0, 0);
     if F <> -1 then
@@ -209,11 +210,12 @@ begin
     Sleep(200);
   end;
   Log(Exe + ' is still in use');
+  Result := False;
 end;
 
 // Stop a running watcher (this setup's or one started by install.ps1) the way perf_watcher.py --stop does: set its stop
 // event, close the handle at once (an open handle would keep the event set for the next start), wait until it is gone.
-// Then wait until our pythonw.exe is free: an on-screen notice (overlay.py, up to 6 s) runs on it as its own process.
+// Then wait until our pythonw.exe is free: a deferred notice can run for 15 s.
 // False if it is still running.
 function StopRunning: Boolean;
 var
@@ -237,8 +239,8 @@ begin
     Log('perf-watcher is still running after the stop signal');
     Exit;
   end;
-  WaitUntilFree(ExpandConstant('{app}\perf-watcher.exe'));  // the watcher itself, still exiting
-  WaitUntilFree(ExpandConstant('{app}\pythonw.exe'));       // a notice
+  Result := WaitUntilFree(ExpandConstant('{app}\perf-watcher.exe'));
+  if Result then Result := WaitUntilFree(ExpandConstant('{app}\pythonw.exe'));
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
