@@ -14,6 +14,8 @@ Der Windows-Autostart lässt sich auch in den Windows-Einstellungen ein- und aus
 
 Auf Windows mit Python 3.9 oder neuer: `py -m pip install perf-watcher`. Danach startet `perf-diagnose` die einmalige Diagnose; `perf-watcher-background` startet den optionalen Wächter und `perf-watcher --help` zeigt seine Schalter. Das pip-Paket legt keinen Autostart an und installiert kein eigenständiges Windows-Setup. Der Autostart kann im Menü des laufenden Wächters eingerichtet werden. Für Anwender ohne Python ist das Windows-Setup gedacht.
 
+Vor `py -m pip uninstall perf-watcher` im Menü des Wächters **Mit Windows starten** ausschalten und den Wächter beenden. Pip entfernt die vom Programm angelegte Autostart-Verknüpfung nicht selbst.
+
 **Know why your PC is stuttering, without alt-tabbing out of your game.**
 The optional perf-watcher monitors resources in the background and displays a short click-through notice at sustained thresholds. RAM and CPU alerts list the largest consumers; disk alerts do not attribute a cause. Notices never take focus.
 
