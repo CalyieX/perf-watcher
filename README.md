@@ -1,5 +1,11 @@
 # perf-watcher
 
+## Diagnose bei Bedarf (Deutsch)
+
+Nach der Installation im Startmenü **PC jetzt diagnostizieren** öffnen. Nach etwa zehn Sekunden erscheint ein Bericht zu RAM, zugesichertem Speicher, CPU, Datenträger und wenig freiem Speicherplatz sowie den größten RAM- und CPU-Verbrauchern. Die CPU-Prozessliste misst eine zusätzliche Sekunde; sie ist eine Momentaufnahme. Fehlende Zähler werden ausdrücklich als nicht messbar angezeigt. Die Messung belegt nicht automatisch die Ursache. Sie sendet keine Daten und beendet keine Programme.
+
+Die dauerhafte Überwachung ist optional: **perf-watcher optional starten** im Startmenü öffnet den Wächter mit seinem Infobereich-Menü. Dort lässt er sich beenden und der Windows-Autostart ein- oder ausschalten. Bei neuer Installation ist Autostart standardmäßig aus; bei Aktualisierungen bleibt die bestehende Autostart-Einstellung erhalten.
+
 **Know why your PC is stuttering, without alt-tabbing out of your game.**
 perf-watcher sits invisibly in the background and, when RAM, CPU or a disk runs out, shows a short click-through notice that names the programs to blame. It never takes focus, so your game keeps running.
 

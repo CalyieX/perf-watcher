@@ -43,7 +43,7 @@ de.Autostart=perf-watcher mit Windows starten
 [Tasks]
 ; offered on the first install only: an update keeps what the user chose since (the tray switch may have removed the
 ; shortcut, or it may carry options), so it neither makes the shortcut again nor overwrites it
-Name: "autostart"; Description: "{cm:Autostart}"; Check: IsFirstInstall
+Name: "autostart"; Description: "{cm:Autostart}"; Flags: unchecked; Check: IsFirstInstall
 
 [InstallDelete]
 ; the bundled Python of an older setup (another version has other file names); the current one is installed right after
@@ -54,6 +54,7 @@ Type: files; Name: "{app}\python3*._pth"
 [Files]
 Source: "..\build\python\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 Source: "..\perf_watcher.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\diagnose.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\tray.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\overlay.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\build\perf-watcher.ico"; DestDir: "{app}"; Flags: ignoreversion
@@ -64,12 +65,13 @@ Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 ; and icon, made by build.ps1: Task Manager and Settings > Apps > Startup show a startup entry by those), script next to it (python314._pth puts that folder on sys.path, so
 ; "import tray" works). The Startup shortcut has the name and form tray.shortcut_path()/autostart_command() use, so the tray's
 ; "Start with Windows" switch sees it and makes the same one again.
-Name: "{userprograms}\perf-watcher"; Filename: "{app}\perf-watcher.exe"; Parameters: """{app}\perf_watcher.py"""; WorkingDir: "{app}"; IconFilename: "{app}\perf-watcher.ico"; Comment: "perf-watcher"
+Name: "{userprograms}\PC jetzt diagnostizieren"; Filename: "{app}\perf-watcher.exe"; Parameters: """{app}\diagnose.py"""; WorkingDir: "{app}"; IconFilename: "{app}\perf-watcher.ico"; Comment: "Einmalige Leistungsdiagnose"
+Name: "{userprograms}\perf-watcher optional starten"; Filename: "{app}\perf-watcher.exe"; Parameters: """{app}\perf_watcher.py"""; WorkingDir: "{app}"; IconFilename: "{app}\perf-watcher.ico"; Comment: "Optionale Hintergrundueberwachung"
 Name: "{userstartup}\perf-watcher"; Filename: "{app}\perf-watcher.exe"; Parameters: """{app}\perf_watcher.py"""; WorkingDir: "{app}"; IconFilename: "{app}\perf-watcher.ico"; Comment: "perf-watcher"; Tasks: autostart
 
 [Run]
 ; started hidden right away (it has no window; the tray icon appears)
-Filename: "{app}\perf-watcher.exe"; Parameters: """{app}\perf_watcher.py"""; WorkingDir: "{app}"; Flags: nowait
+Filename: "{app}\perf-watcher.exe"; Parameters: """{app}\perf_watcher.py"""; WorkingDir: "{app}"; Flags: nowait; Tasks: autostart
 
 [UninstallDelete]
 ; the tray switch may have made the Startup shortcut itself; and Python's compiled files
