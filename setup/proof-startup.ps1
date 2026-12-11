@@ -27,7 +27,7 @@ function Get-UiNames([string[]] $processNames) {
     $names
 }
 
-$p = Start-Process $Setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+$p = Start-Process $Setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/MERGETASKS=autostart' -PassThru
 $p.WaitForExit()
 if ($p.ExitCode -ne 0) { throw "setup exit code $($p.ExitCode)" }
 Start-Sleep -Seconds 8

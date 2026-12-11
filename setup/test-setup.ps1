@@ -7,7 +7,8 @@ $repo = Split-Path $PSScriptRoot
 $app = Join-Path $env:LOCALAPPDATA 'Programs\perf-watcher'
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'perf-watcher.lnk'
-$menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'perf-watcher.lnk'
+$menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'PC jetzt diagnostizieren.lnk'
+$watchmenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'perf-watcher optional starten.lnk'
 $shell = New-Object -ComObject WScript.Shell
 $step = 0
 
@@ -21,12 +22,8 @@ function Install([string[]] $extra = @()) {
     $p = Start-Process $Setup -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$repo\dist\install-$script:step.log") + $extra) -PassThru
     $p.WaitForExit()   # not -Wait: that would also wait for the watcher the setup starts
     Check ($p.ExitCode -eq 0) "setup exit code $($p.ExitCode)"
-    Wait-Running
-    $w = @(Get-Watchers)   # @(): a single result would be unrolled (a CimInstance has no Count)
-    Check (Test-Running) 'not running after the setup'
-    Check ($w.Count -eq 1) "$($w.Count) watcher processes: $($w.ExecutablePath -join ', ')"
-    Check ($w[0].ExecutablePath -eq (Join-Path $app 'perf-watcher.exe')) "not on the bundled Python: $($w[0].ExecutablePath)"
-    Check (Test-Path $menu) 'Start menu shortcut missing'
+    Check (Test-Path $menu) 'diagnosis shortcut missing'
+    Check (Test-Path $watchmenu) 'watcher shortcut missing'
     Check (-not (Get-ItemProperty $run -Name 'perf-watcher' -ErrorAction SilentlyContinue)) 'old Run value left behind'
 }
 
@@ -52,6 +49,8 @@ Start-Process $OldPython -ArgumentList "`"$repo\perf_watcher.py`"", '--no-overla
 Wait-Running
 Check (Test-Running) 'the old copy did not start'
 Install @('/MERGETASKS=!autostart')
+Start-Sleep -Seconds 3
+Check (-not (Test-Running)) 'old watcher still running with autostart disabled'
 Check (-not (Test-Path $lnk)) 'autostart unticked, but the old Startup shortcut is still there'
 '1 upgrade over a running install.ps1 copy, autostart unticked: OK'
 
@@ -60,8 +59,11 @@ Show-Notice
 Uninstall
 '2 uninstall during a notice: OK'
 
-# 3. fresh install with the defaults
-Install
+# 3. fresh install with monitoring explicitly enabled
+Install @('/MERGETASKS=autostart')
+Wait-Running
+Check (Test-Running) 'watcher did not start with autostart enabled'
+Check (@(Get-Watchers).Count -eq 1) 'expected exactly one watcher'
 Check (Test-Path $lnk) 'Startup shortcut missing'
 Check ($shell.CreateShortcut($lnk).TargetPath -eq (Join-Path $app 'perf-watcher.exe')) 'Startup shortcut points elsewhere'
 & (Join-Path $app 'python.exe') (Join-Path $app 'perf_watcher.py') --version

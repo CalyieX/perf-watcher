@@ -347,10 +347,14 @@ class Detector:
             secs = self._sustained("cpu", s.cpu_pct >= lim.cpu_pct, s.t)
             if secs is not None and self._fire("cpu", s.t):
                 out.append(("cpu", {"pct": s.cpu_pct, "secs": secs}))
+        else:
+            self.high_since.pop("cpu", None)
         if s.disk_busy_pct is not None:
             secs = self._sustained("disk_busy", s.disk_busy_pct >= lim.disk_busy_pct, s.t)
             if secs is not None and self._fire("disk_busy", s.t):
                 out.append(("disk_busy", {"pct": s.disk_busy_pct, "secs": secs}))
+        else:
+            self.high_since.pop("disk_busy", None)
         if s.drives is not None:
             for drive, (free, total) in s.drives.items():
                 low = free < lim.drive_free_gb or (total > 0 and 100.0 * free / total < lim.drive_free_pct)

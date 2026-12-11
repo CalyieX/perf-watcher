@@ -29,3 +29,11 @@ def test_drive_warning_retries_after_cooldown():
 
 def test_disk_alert_does_not_name_network_io_as_disk_culprit():
     assert pw.describe_top('disk_busy', pw.TEXTS['de']) == ''
+
+
+def test_missing_samples_break_continuous_high_cpu_and_disk():
+    d = pw.Detector(pw.Limits(sustain_s=60))
+    d.check(pw.Sample(0, 8, 16, 20, cpu_pct=99, disk_busy_pct=99))
+    for t in range(10, 60, 10):
+        d.check(pw.Sample(t, 8, 16, 20, cpu_pct=None, disk_busy_pct=None))
+    assert not d.check(pw.Sample(60, 8, 16, 20, cpu_pct=99, disk_busy_pct=99))

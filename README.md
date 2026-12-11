@@ -2,9 +2,9 @@
 
 ## Diagnose bei Bedarf (Deutsch)
 
-Nach der Installation im Startmenü **PC jetzt diagnostizieren** öffnen. Nach etwa zehn Sekunden erscheint ein Bericht zu RAM, zugesichertem Speicher, CPU, Datenträger und wenig freiem Speicherplatz sowie den größten RAM- und CPU-Verbrauchern. Die CPU-Prozessliste misst eine zusätzliche Sekunde; sie ist eine Momentaufnahme. Fehlende Zähler werden ausdrücklich als nicht messbar angezeigt. Die Messung belegt nicht automatisch die Ursache. Sie sendet keine Daten und beendet keine Programme.
+Nach der Installation im StartmenÃ¼ **PC jetzt diagnostizieren** Ã¶ffnen. Nach etwa zehn Sekunden erscheint ein Bericht zu RAM, zugesichertem Speicher, CPU, DatentrÃ¤ger und wenig freiem Speicherplatz sowie den grÃ¶ÃŸten RAM- und CPU-Verbrauchern. Die CPU-Prozessliste misst eine zusÃ¤tzliche Sekunde; sie ist eine Momentaufnahme. Fehlende ZÃ¤hler werden ausdrÃ¼cklich als nicht messbar angezeigt. Die Messung belegt nicht automatisch die Ursache. Sie sendet keine Daten und beendet keine Programme.
 
-Die dauerhafte Überwachung ist optional: **perf-watcher optional starten** im Startmenü öffnet den Wächter mit seinem Infobereich-Menü. Dort lässt er sich beenden und der Windows-Autostart ein- oder ausschalten. Bei neuer Installation ist Autostart standardmäßig aus; bei Aktualisierungen bleibt die bestehende Autostart-Einstellung erhalten.
+Die dauerhafte Ãœberwachung ist optional: **perf-watcher optional starten** im StartmenÃ¼ Ã¶ffnet den WÃ¤chter mit seinem Infobereich-MenÃ¼. Dort lÃ¤sst er sich beenden und der Windows-Autostart ein- oder ausschalten. Bei neuer Installation ist Autostart standardmÃ¤ÃŸig aus; bei Aktualisierungen bleibt die bestehende Autostart-Einstellung erhalten.
 
 **Know why your PC is stuttering, without alt-tabbing out of your game.**
 perf-watcher sits invisibly in the background and, when RAM, CPU or a disk runs out, shows a short click-through notice that names the programs to blame. It never takes focus, so your game keeps running.
@@ -44,7 +44,7 @@ Each alert names the heaviest programs: by private memory for RAM, by committed 
 
 ## Install (no Python needed)
 
-Download `perf-watcher-setup-<version>.exe` from the [latest release](https://github.com/CalyieX/perf-watcher/releases/latest) and run it. It brings its own Python (the official embeddable package from python.org), needs no admin rights and installs for the current user into `%LOCALAPPDATA%\Programs\perf-watcher`. It starts perf-watcher right away, adds a Start menu entry and, unless you untick it, a `perf-watcher` shortcut in the Startup folder. Uninstall it in *Settings > Apps*; the logs and settings in `%LOCALAPPDATA%\perf-watcher` stay.
+Download `perf-watcher-setup-<version>.exe` from the [latest release](https://github.com/CalyieX/perf-watcher/releases/latest) and run it. It brings its own Python (the official embeddable package from python.org), needs no admin rights and installs for the current user into `%LOCALAPPDATA%\Programs\perf-watcher`. It adds Start menu entries for the on-demand diagnosis and optional monitor. Autostart is off by default and can be enabled during installation or later in the tray. Uninstall it in *Settings > Apps*; the logs and settings in `%LOCALAPPDATA%\perf-watcher` stay.
 
 The setup is not code-signed, so Windows SmartScreen may warn the first time ("More info" > "Run anyway"). The release lists its SHA256. Silent install for scripts: `perf-watcher-setup-<version>.exe /VERYSILENT`. Options such as `--cpu 95` go into the *Target* of the `perf-watcher` shortcut in the Startup folder (`shell:startup`); an update keeps that shortcut as it is. To build the setup yourself: Inno Setup 6, then `powershell -ExecutionPolicy Bypass -File setup\build.ps1` (it checks the Python package against its SHA256).
 
@@ -101,7 +101,7 @@ Everything goes to `%LOCALAPPDATA%\perf-watcher\` (`python perf_watcher.py --whe
 --ram-free-gb N     RAM alert threshold in GB (default 10 % of installed, min 1)
 --cpu 90            CPU alert in %
 --disk-busy 95      disk activity alert in %
---sustain 60        seconds CPU/disk must stay high
+--sustain 60        seconds RAM/commit/CPU/disk must stay high
 --cooldown 600      seconds before the same alert repeats
 --no-overlay        log only, no on-screen notice
 --no-tray           no icon in the notification area
@@ -125,6 +125,6 @@ They also run on GitHub Actions (Windows, Python 3.9 to 3.14, plus the setup on 
 
 ---
 
-**Deutsch, kurz:** Unsichtbarer Leistungswächter für Windows. Er prüft RAM, Auslagerung, CPU, Datenträgerlast und freien Speicherplatz. Bei Engpässen zeigt er oben rechts eine kurze Einblendung, die keinen Fokus nimmt, und nennt die größten Verbraucher. Am einfachsten mit dem Setup aus dem [neuesten Release](https://github.com/CalyieX/perf-watcher/releases/latest) (bringt sein eigenes Python mit, keine Adminrechte). Mit eigenem Python: installieren mit `powershell -ExecutionPolicy Bypass -File install.ps1`, entfernen mit `uninstall.ps1` (gleicher Aufruf). Er braucht keine weiteren Pakete.
+**Deutsch, kurz:** Unsichtbarer LeistungswÃ¤chter fÃ¼r Windows. Er prÃ¼ft RAM, Auslagerung, CPU, DatentrÃ¤gerlast und freien Speicherplatz. Bei EngpÃ¤ssen zeigt er oben rechts eine kurze Einblendung, die keinen Fokus nimmt, und nennt die grÃ¶ÃŸten Verbraucher. Am einfachsten mit dem Setup aus dem [neuesten Release](https://github.com/CalyieX/perf-watcher/releases/latest) (bringt sein eigenes Python mit, keine Adminrechte). Mit eigenem Python: installieren mit `powershell -ExecutionPolicy Bypass -File install.ps1`, entfernen mit `uninstall.ps1` (gleicher Aufruf). Er braucht keine weiteren Pakete.
 
-MIT License · K&K Wonderland
+MIT License Â· K&K Wonderland
