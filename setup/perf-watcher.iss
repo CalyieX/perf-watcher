@@ -72,6 +72,7 @@ Name: "{userstartup}\perf-watcher"; Filename: "{app}\perf-watcher.exe"; Paramete
 [Run]
 ; started hidden right away (it has no window; the tray icon appears)
 Filename: "{app}\perf-watcher.exe"; Parameters: """{app}\perf_watcher.py"""; WorkingDir: "{app}"; Flags: nowait; Tasks: autostart
+Filename: "{app}\perf-watcher.exe"; Parameters: "{code:RestartParameters}"; WorkingDir: "{app}"; Flags: nowait; Check: RestartAfterUpgrade
 
 [UninstallDelete]
 ; the tray switch may have made the Startup shortcut itself; and Python's compiled files
@@ -88,6 +89,26 @@ const
   RUN_KEY = 'Software\Microsoft\Windows\CurrentVersion\Run';
   UNINSTALL_KEY = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{5E0C7A2B-9D41-4C8E-A3F6-2B7D1E9C4A50}_is1';
 
+var
+  FirstInstall: Boolean;
+  WasRunning: Boolean;
+  RunningOptions: String;
+
+function RestartAfterUpgrade: Boolean;
+begin
+  Result := not FirstInstall and WasRunning;
+end;
+
+function RestartParameters(Param: String): String;
+begin
+  Result := '"' + ExpandConstant('{app}\perf_watcher.py') + '"';
+  if RunningOptions <> '' then Result := Result + ' ' + RunningOptions;
+end;
+
+function GetCurrentProcessId: Cardinal;
+  external 'GetCurrentProcessId@kernel32.dll stdcall';
+function ProcessIdToSessionId(ProcessId: Cardinal; var SessionId: Cardinal): Boolean;
+  external 'ProcessIdToSessionId@kernel32.dll stdcall';
 function OpenEventW(Access: Cardinal; Inherit: Boolean; Name: String): THandle;
   external 'OpenEventW@kernel32.dll stdcall';
 function OpenMutexW(Access: Cardinal; Inherit: Boolean; Name: String): THandle;
@@ -115,6 +136,60 @@ begin
   H := OpenMutexW(SYNCHRONIZE, False, 'Local\perf-watcher-running');
   Result := H <> 0;
   if Result then CloseHandle(H);
+end;
+
+// Only consume the two known paths. Pass the original option text to the
+// fixed script without reparsing its quoting or invoking a shell.
+function RemoveCommandPath(var CommandLine: String; Path: String): Boolean;
+var
+  ArgLength: Integer;
+begin
+  CommandLine := Trim(CommandLine);
+  if Copy(CommandLine, 1, 1) = '"' then Path := '"' + Path + '"';
+  ArgLength := Length(Path);
+  Result := CompareText(Copy(CommandLine, 1, ArgLength), Path) = 0;
+  if Result and (Length(CommandLine) > ArgLength) then
+    Result := (CommandLine[ArgLength + 1] = ' ') or (CommandLine[ArgLength + 1] = #9);
+  if Result then Delete(CommandLine, 1, ArgLength);
+end;
+
+function ReadRunningOptions(var Options: String): Boolean;
+var
+  Locator, Services, Matches, Process: Variant;
+  SessionId: Cardinal;
+  ExePath, ScriptPath, ActualPath, CommandLine: String;
+  I: Integer;
+begin
+  Result := False;
+  if not ProcessIdToSessionId(GetCurrentProcessId, SessionId) then Exit;
+  ExePath := ExpandConstant('{app}\perf-watcher.exe');
+  ScriptPath := ExpandConstant('{app}\perf_watcher.py');
+  try
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Services := Locator.ConnectServer('.', 'root\CIMV2');
+    Matches := Services.ExecQuery('SELECT ExecutablePath, CommandLine FROM Win32_Process ' +
+      'WHERE Name = ''perf-watcher.exe'' AND SessionId = ' + IntToStr(SessionId));
+    for I := 0 to Matches.Count - 1 do
+    begin
+      Process := Matches.ItemIndex(I);
+      if VarIsNull(Process.ExecutablePath) or VarIsNull(Process.CommandLine) then Continue;
+      ActualPath := Process.ExecutablePath;
+      if CompareText(ActualPath, ExePath) <> 0 then Continue;
+      CommandLine := Process.CommandLine;
+      if not RemoveCommandPath(CommandLine, ExePath) then Continue;
+      if not RemoveCommandPath(CommandLine, ScriptPath) then Continue;
+      if Result then
+      begin
+        Result := False;
+        Exit;
+      end;
+      Options := Trim(CommandLine);
+      Result := True;
+    end;
+  except
+    Log('Could not read the running watcher command line: ' + GetExceptionMessage);
+    Result := False;
+  end;
 end;
 
 // wait up to 8 s until nobody runs this exe any more (a running exe cannot be opened for writing)
@@ -168,13 +243,20 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
+  WasRunning := IsRunning;
+  if RestartAfterUpgrade and not ReadRunningOptions(RunningOptions) then
+  begin
+    if IsRunning then
+    begin
+      Result := 'Setup could not read the running perf-watcher options. Quit perf-watcher and run setup again.';
+      Exit;
+    end;
+    WasRunning := False;
+  end;
   // its files (perf-watcher.exe, pythonw.exe, the scripts) are replaced; a copy that keeps running would keep the old version alive
   if StopRunning then Result := ''
   else Result := 'perf-watcher is still running and did not stop. End perf-watcher in Task Manager and run the setup again.';
 end;
-
-var
-  FirstInstall: Boolean;
 
 function InitializeSetup: Boolean;
 begin

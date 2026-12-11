@@ -72,10 +72,23 @@ $env:PW_APP = $app
 Check ($LASTEXITCODE -eq 0) 'the tray does not see the shortcut'
 '3 fresh install: OK'
 
-# 4. the user switched autostart off in the tray; an update (during a notice) keeps it off
+# 4. the user switched autostart off and started monitoring with manual options.
+# An update during a notice must restart this process with its own options.
 Remove-Item $lnk
+& (Join-Path $app 'python.exe') (Join-Path $app 'perf_watcher.py') --stop
+for ($i = 0; $i -lt 50 -and (Test-Running); $i++) { Start-Sleep -Milliseconds 200 }
+Check (-not (Test-Running)) 'watcher did not stop for manual restart'
+Start-Process (Join-Path $app 'perf-watcher.exe') -ArgumentList "`"$app\perf_watcher.py`"", '--cpu', '92', '--no-overlay'
+Wait-Running
+$before = @(Get-Watchers)
+Check ($before.Count -eq 1 -and $before[0].CommandLine -match '--cpu 92 --no-overlay') 'manual watcher options missing before update'
 Show-Notice
 Install
+Wait-Running
+Check (Test-Running) 'running watcher was not restarted by update'
+$after = @(Get-Watchers)
+Check ($after.Count -eq 1 -and $after[0].ProcessId -ne $before[0].ProcessId) 'update did not replace the watcher process'
+Check ($after[0].CommandLine -match '--cpu 92 --no-overlay') 'update lost the running watcher options'
 Check (-not (Test-Path $lnk)) 'the update made the Startup shortcut again'
 '4 update keeps autostart off: OK'
 
@@ -84,7 +97,10 @@ $env:PW_APP = $app   # (through the environment: Windows PowerShell mangles quot
 & (Join-Path $app 'python.exe') -c "import os, sys; a = os.environ['PW_APP']; sys.path.insert(0, a); import tray; tray.autostart_set(True, tray.autostart_command(os.path.join(a, 'perf_watcher.py'), ['--cpu', '95']))"
 Check ($LASTEXITCODE -eq 0) 'the tray could not make the shortcut'
 Install
-Check ($shell.CreateShortcut($lnk).Arguments -match '--cpu') 'the update overwrote the shortcut options'
+Check ($shell.CreateShortcut($lnk).Arguments -match '--cpu"?\s+"?95') 'the update overwrote the shortcut options'
+Wait-Running
+$after = @(Get-Watchers)
+Check ($after.Count -eq 1 -and $after[0].CommandLine -match '--cpu 92 --no-overlay') 'the update used shortcut options instead of running options'
 '5 update keeps the shortcut: OK'
 
 Uninstall

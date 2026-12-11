@@ -2,12 +2,12 @@
 
 ## Diagnose bei Bedarf (Deutsch)
 
-Nach der Installation im StartmenÃ¼ **PC jetzt diagnostizieren** Ã¶ffnen. Nach etwa zehn Sekunden erscheint ein Bericht zu RAM, zugesichertem Speicher, CPU, DatentrÃ¤ger und wenig freiem Speicherplatz sowie den grÃ¶ÃŸten RAM- und CPU-Verbrauchern. Die CPU-Prozessliste misst eine zusÃ¤tzliche Sekunde; sie ist eine Momentaufnahme. Fehlende ZÃ¤hler werden ausdrÃ¼cklich als nicht messbar angezeigt. Die Messung belegt nicht automatisch die Ursache. Sie sendet keine Daten und beendet keine Programme.
+Nach der Installation im Startmenü **PC jetzt diagnostizieren** öffnen. Nach etwa zehn Sekunden erscheint ein Bericht zu RAM, zugesichertem Speicher, CPU, Datenträger und wenig freiem Speicherplatz sowie den größten RAM- und CPU-Verbrauchern. Die CPU-Prozessliste misst eine zusätzliche Sekunde; sie ist eine Momentaufnahme. Fehlende Zähler werden ausdrücklich als nicht messbar angezeigt. Die Messung belegt nicht automatisch die Ursache. Sie sendet keine Daten und beendet keine Programme.
 
-Die dauerhafte Ãœberwachung ist optional: **perf-watcher optional starten** im StartmenÃ¼ Ã¶ffnet den WÃ¤chter mit seinem Infobereich-MenÃ¼. Dort lÃ¤sst er sich beenden und der Windows-Autostart ein- oder ausschalten. Bei neuer Installation ist Autostart standardmÃ¤ÃŸig aus; bei Aktualisierungen bleibt die bestehende Autostart-Einstellung erhalten.
+Die dauerhafte Überwachung ist optional: **perf-watcher optional starten** im Startmenü öffnet den Wächter mit seinem Infobereich-Menü. Dort lässt er sich beenden und der Windows-Autostart ein- oder ausschalten. Bei neuer Installation ist Autostart standardmäßig aus; bei Aktualisierungen bleibt die bestehende Autostart-Einstellung erhalten.
 
 **Know why your PC is stuttering, without alt-tabbing out of your game.**
-perf-watcher sits invisibly in the background and, when RAM, CPU or a disk runs out, shows a short click-through notice that names the programs to blame. It never takes focus, so your game keeps running.
+The optional perf-watcher monitors resources in the background and displays a short click-through notice at sustained thresholds. RAM and CPU alerts list the largest consumers; disk alerts do not attribute a cause. Notices never take focus.
 
 [![Download](https://img.shields.io/github/v/release/CalyieX/perf-watcher?label=Download%20Setup.exe&color=2ea043)](https://github.com/CalyieX/perf-watcher/releases/latest)
 [![tests](https://github.com/CalyieX/perf-watcher/actions/workflows/tests.yml/badge.svg)](https://github.com/CalyieX/perf-watcher/actions/workflows/tests.yml)
@@ -17,7 +17,7 @@ perf-watcher sits invisibly in the background and, when RAM, CPU or a disk runs 
 
 ![A perf-watcher notice: RAM low, with the biggest programs](docs/overlay.png)
 
-- **Tells you the culprit:** every alert names the heaviest programs (by memory, CPU or disk MB/s), not just "high usage".
+- **Tells you the culprit:** RAM, commit and CPU alerts name the heaviest programs, not just "high usage".
 - **Gaming-safe:** the notice is click-through, never steals focus and fades after a few seconds. No window, no console.
 - **Tiny:** about 18 MB RAM and no measurable CPU. One small Setup.exe, no admin rights, nothing else to install.
 - **Tray icon** for status, options and quit; *Start with Windows* on/off in the tray and in Windows' own startup list.
@@ -30,14 +30,14 @@ perf-watcher sits invisibly in the background and, when RAM, CPU or a disk runs 
 
 | What | Alert when (default) |
 |---|---|
-| RAM | free RAM under 10 % of installed RAM (at least 1 GB) |
-| Memory incl. page file (commit) | 90 % used |
+| RAM | free RAM under 10 % of installed RAM (at least 1 GB) for 60 s |
+| Memory incl. page file (commit) | 90 % used for 60 s |
 | CPU | 90 % or more for 60 s |
 | Disk activity | the busiest disk at 95 % or more for 60 s |
 | Free disk space | a fixed drive drops under 5 GB or 5 % free (once, when it happens; drives under 16 GB such as recovery partitions are skipped) |
 | GPU | only with `--gpu`, logged in the status line (games use 100 % on purpose) |
 
-Each alert names the heaviest programs: by private memory for RAM, by committed memory for commit, by CPU share for CPU and by MB/s for disk. Alerts of the same check share one notice. The same alert repeats at most every 10 minutes.
+Each alert names the heaviest programs: by private memory for RAM, by committed memory for commit, by CPU share for CPU. Disk activity does not identify a process because process I/O includes network traffic. Alerts of the same check share one notice. The same alert repeats at most every 10 minutes.
 
 - **No dependencies:** standard library only (ctypes). Counters come from Windows PDH with English counter names, so it works with every Windows display language. Messages are in German on German Windows and in English everywhere else; to choose, put `"language": "en"` (or `"de"`, `"auto"`) into `settings.json` in the data folder and restart it.
 - **Light:** measured on a 16 GB laptop, it used about 18 MB private memory and no measurable CPU at the default 10 s interval. The per-process list is only collected when an alert fires; the status file and drive space are refreshed once a minute.
@@ -113,18 +113,19 @@ Everything goes to `%LOCALAPPDATA%\perf-watcher\` (`python perf_watcher.py --whe
 
 ## Why its own overlay instead of Windows notifications?
 
-Windows toast notifications are often turned off, or held back while a game runs. `overlay.py` is a plain Win32 popup with `WS_EX_NOACTIVATE`, shown with `SW_SHOWNOACTIVATE`. Windows does not activate such a window, so the game keeps focus. It shows over games in windowed or borderless mode, but not over exclusive full screen. The log is written either way.
+Windows toast notifications are often turned off, or held back while a game runs. `overlay.py` is a plain Win32 popup with `WS_EX_NOACTIVATE`, shown with `SW_SHOWNOACTIVATE`. Windows does not activate such a window, so the game keeps focus. Automatic notices are suppressed when Windows reports fullscreen, presentation or quiet mode. The log is written either way.
 
 ## Tests
 
 ```powershell
-python -m unittest discover -s tests
+python -m pip install pytest
+python -m pytest
 ```
 
 They also run on GitHub Actions (Windows, Python 3.9 to 3.14, plus the setup on a runner without Python), including a smoke test against the real Windows counters.
 
 ---
 
-**Deutsch, kurz:** Unsichtbarer LeistungswÃ¤chter fÃ¼r Windows. Er prÃ¼ft RAM, Auslagerung, CPU, DatentrÃ¤gerlast und freien Speicherplatz. Bei EngpÃ¤ssen zeigt er oben rechts eine kurze Einblendung, die keinen Fokus nimmt, und nennt die grÃ¶ÃŸten Verbraucher. Am einfachsten mit dem Setup aus dem [neuesten Release](https://github.com/CalyieX/perf-watcher/releases/latest) (bringt sein eigenes Python mit, keine Adminrechte). Mit eigenem Python: installieren mit `powershell -ExecutionPolicy Bypass -File install.ps1`, entfernen mit `uninstall.ps1` (gleicher Aufruf). Er braucht keine weiteren Pakete.
+**Deutsch, kurz:** Unsichtbarer Leistungswächter für Windows. Er prüft RAM, Auslagerung, CPU, Datenträgerlast und freien Speicherplatz. Bei Engpässen zeigt er oben rechts eine kurze Einblendung, die keinen Fokus nimmt, und nennt die größten Verbraucher. Am einfachsten mit dem Setup aus dem [neuesten Release](https://github.com/CalyieX/perf-watcher/releases/latest) (bringt sein eigenes Python mit, keine Adminrechte). Mit eigenem Python: installieren mit `powershell -ExecutionPolicy Bypass -File install.ps1`, entfernen mit `uninstall.ps1` (gleicher Aufruf). Er braucht keine weiteren Pakete.
 
 MIT License Â· K&K Wonderland
