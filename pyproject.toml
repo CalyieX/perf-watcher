@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "perf-watcher"
-version = "1.1.8"
+version = "1.1.9"
 description = "On-demand Windows performance diagnosis and optional monitoring"
 readme = "README.md"
 requires-python = ">=3.9"

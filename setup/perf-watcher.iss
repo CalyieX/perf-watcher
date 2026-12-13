@@ -225,12 +225,13 @@ end;
 
 // Stop a running watcher (this setup's or one started by install.ps1) the way perf_watcher.py --stop does: set its stop
 // event, close the handle at once (an open handle would keep the event set for the next start), wait until it is gone.
+// A watcher that is just starting on a loaded PC holds its mutex for a while before it has the event or waits on it
+// (and it clears the event at start), so ask again on every turn and give it up to 30 s.
 // Then wait until our pythonw.exe is free: a deferred notice can run for 15 s.
 // False if it is still running.
-function StopRunning: Boolean;
+procedure SignalStop;
 var
   H: THandle;
-  I: Integer;
 begin
   H := OpenEventW(EVENT_MODIFY_STATE, False, 'Local\perf-watcher-stop');
   if H <> 0 then
@@ -238,9 +239,16 @@ begin
     SetEvent(H);
     CloseHandle(H);
   end;
-  for I := 1 to 50 do
+end;
+
+function StopRunning: Boolean;
+var
+  I: Integer;
+begin
+  for I := 1 to 150 do
   begin
     if not IsRunning then Break;
+    SignalStop;
     Sleep(200);
   end;
   Result := not IsRunning;
