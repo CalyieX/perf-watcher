@@ -39,6 +39,14 @@ Name: "de"; MessagesFile: "compiler:Languages\German.isl"
 [CustomMessages]
 en.Autostart=Start perf-watcher with Windows
 de.Autostart=perf-watcher mit Windows starten
+en.DiagnoseName=Diagnose PC now
+de.DiagnoseName=PC jetzt diagnostizieren
+en.DiagnoseComment=One-off performance diagnosis
+de.DiagnoseComment=Einmalige Leistungsdiagnose
+en.WatcherName=Start perf-watcher monitor
+de.WatcherName=perf-watcher optional starten
+en.WatcherComment=Optional background monitoring
+de.WatcherComment=Optionale Hintergrundueberwachung
 
 [Tasks]
 ; offered on the first install only: an update keeps what the user chose since (the tray switch may have removed the
@@ -46,6 +54,8 @@ de.Autostart=perf-watcher mit Windows starten
 Name: "autostart"; Description: "{cm:Autostart}"; Flags: unchecked; Check: IsFirstInstall
 
 [InstallDelete]
+; the single Start menu entry up to 1.1.3, replaced by the two below
+Type: files; Name: "{userprograms}\perf-watcher.lnk"
 ; the bundled Python of an older setup (another version has other file names); the current one is installed right after
 Type: files; Name: "{app}\python3*.dll"
 Type: files; Name: "{app}\python3*.zip"
@@ -65,8 +75,8 @@ Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 ; and icon, made by build.ps1: Task Manager and Settings > Apps > Startup show a startup entry by those), script next to it (python314._pth puts that folder on sys.path, so
 ; "import tray" works). The Startup shortcut has the name and form tray.shortcut_path()/autostart_command() use, so the tray's
 ; "Start with Windows" switch sees it and makes the same one again.
-Name: "{userprograms}\PC jetzt diagnostizieren"; Filename: "{app}\perf-watcher.exe"; Parameters: """{app}\diagnose.py"""; WorkingDir: "{app}"; IconFilename: "{app}\perf-watcher.ico"; Comment: "Einmalige Leistungsdiagnose"
-Name: "{userprograms}\perf-watcher optional starten"; Filename: "{app}\perf-watcher.exe"; Parameters: """{app}\perf_watcher.py"""; WorkingDir: "{app}"; IconFilename: "{app}\perf-watcher.ico"; Comment: "Optionale Hintergrundueberwachung"
+Name: "{userprograms}\{cm:DiagnoseName}"; Filename: "{app}\perf-watcher.exe"; Parameters: """{app}\diagnose.py"""; WorkingDir: "{app}"; IconFilename: "{app}\perf-watcher.ico"; Comment: "{cm:DiagnoseComment}"
+Name: "{userprograms}\{cm:WatcherName}"; Filename: "{app}\perf-watcher.exe"; Parameters: """{app}\perf_watcher.py"""; WorkingDir: "{app}"; IconFilename: "{app}\perf-watcher.ico"; Comment: "{cm:WatcherComment}"
 Name: "{userstartup}\perf-watcher"; Filename: "{app}\perf-watcher.exe"; Parameters: """{app}\perf_watcher.py"""; WorkingDir: "{app}"; IconFilename: "{app}\perf-watcher.ico"; Comment: "perf-watcher"; Tasks: autostart
 
 [Run]

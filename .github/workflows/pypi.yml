@@ -33,6 +33,8 @@ jobs:
           path: dist/*
 
   publish:
+    # the PyPI trusted publisher is registered for the private release repository only
+    if: github.repository == 'CalyieX/perf-watcher-pypi'
     needs: test-and-build
     runs-on: ubuntu-latest
     environment: pypi

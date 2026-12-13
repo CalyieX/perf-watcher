@@ -1,5 +1,26 @@
+import string
+
+import diagnose
 from diagnose import report
 import perf_watcher as pw
+
+
+def test_english_report_has_no_german_and_both_languages_have_the_same_fields():
+    text = report(0.5, 16, 95, 90, 99, {'C:': (2, 100)}, [], [], 'en')
+    assert 'RAM is low' in text and 'Drive C:' in text and 'network' in text
+    for german in ('frei', 'Laufwerk', 'messbar', 'Datenträger'):
+        assert german not in text
+    fields = lambda s: {f for _, f, _, _ in string.Formatter().parse(s) if f}
+    assert diagnose.TEXTS['en'].keys() == diagnose.TEXTS['de'].keys()
+    for key, value in diagnose.TEXTS['en'].items():
+        assert fields(value) == fields(diagnose.TEXTS['de'][key]), key
+
+
+def test_language_follows_settings_json(tmp_path, monkeypatch):
+    monkeypatch.setattr(pw, 'data_dir', lambda: str(tmp_path))
+    for lang in ('en', 'de'):
+        (tmp_path / 'settings.json').write_text('{"language": "%s"}' % lang, encoding='utf-8')
+        assert diagnose.language() == lang
 
 
 def test_missing_counters_are_not_reported_as_healthy():

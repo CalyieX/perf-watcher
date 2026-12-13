@@ -7,8 +7,8 @@ $repo = Split-Path $PSScriptRoot
 $app = Join-Path $env:LOCALAPPDATA 'Programs\perf-watcher'
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'perf-watcher.lnk'
-$menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'PC jetzt diagnostizieren.lnk'
-$watchmenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'perf-watcher optional starten.lnk'
+$menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Diagnose PC now.lnk'
+$watchmenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Start perf-watcher monitor.lnk'
 $shell = New-Object -ComObject WScript.Shell
 $step = 0
 
@@ -59,8 +59,11 @@ Show-Notice
 Uninstall
 '2 uninstall during a notice: OK'
 
-# 3. fresh install with monitoring explicitly enabled
+# 3. fresh install with monitoring explicitly enabled; the Start menu entry of 1.1.3 is removed
+$oldmenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'perf-watcher.lnk'
+Set-Content $oldmenu 'old'
 Install @('/MERGETASKS=autostart')
+Check (-not (Test-Path $oldmenu)) 'the old Start menu entry is still there'
 Wait-Running
 Check (Test-Running) 'watcher did not start with autostart enabled'
 Check (@(Get-Watchers).Count -eq 1) 'expected exactly one watcher'
