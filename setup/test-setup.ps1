@@ -108,3 +108,22 @@ Check ($after.Count -eq 1 -and $after[0].CommandLine -match '--cpu 92 --no-overl
 
 Uninstall
 '6 uninstall: OK'
+
+# 7. the watcher is still starting (slow, loaded PC): it holds its mutex, but creates the stop event only 16 s later.
+#    The setup has to keep asking it to stop instead of giving up.
+$slow = @'
+$m = New-Object Threading.Mutex($false, 'Local\perf-watcher-running')
+Start-Sleep -Seconds 16
+$e = New-Object Threading.EventWaitHandle($false, [Threading.EventResetMode]::ManualReset, 'Local\perf-watcher-stop')
+$null = $e.Reset()      # like the watcher at start
+$null = $e.WaitOne(90000)
+'@
+$fake = Start-Process powershell -ArgumentList '-NoProfile', '-EncodedCommand', ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($slow))) -WindowStyle Hidden -PassThru
+for ($i = 0; $i -lt 100 -and -not (Test-Running); $i++) { Start-Sleep -Milliseconds 100 }
+Check (Test-Running) 'the slow stand-in did not start'
+Install
+Check ($fake.WaitForExit(10000)) 'the slow watcher was not stopped'
+'7 setup waits for a watcher that is still starting: OK'
+
+Uninstall
+'8 uninstall: OK'
