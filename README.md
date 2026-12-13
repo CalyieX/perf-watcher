@@ -16,7 +16,7 @@ Run *Diagnose PC now* for a one-off report, or let perf-watcher sit invisibly in
 - **Tells you the culprit:** RAM, commit and CPU alerts name the heaviest programs, not just "high usage".
 - **Gaming-safe:** notices are click-through and never take focus. During full screen or presentations they are held back and shown as a summary afterwards.
 - **Your choice:** background monitoring and *Start with Windows* are optional. One Setup.exe, no admin rights, nothing else to install.
-- **Tray icon** for status, options and quit; *Start with Windows* on/off in the tray and in Windows' own startup list.
+- **Tray icon** for status, options and quit; with autostart on, Windows' own startup list shows it too.
 
 <img src="docs/startup-settings.png" alt="perf-watcher in Settings > Apps > Startup, with its own name and switch" width="560">
 
